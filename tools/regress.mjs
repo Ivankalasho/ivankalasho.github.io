@@ -5,7 +5,7 @@ import { unpackPlayer, packPlayer } from '../js/wire.js';
 import { unpack2, Diver } from '../js/ocean/diver.js';
 import { OCEAN } from '../js/levels.js';
 import { Kart, clampA } from '../js/kart/kart.js';
-import { ARENAS } from '../js/kart/arenas.js';
+import { ARENAS, CELL, N } from '../js/kart/arenas.js';
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 let bad = 0; const ok = (what, pass, more = '') => { if (!pass) bad++; console.log(`${pass ? 'ok  ' : 'FAIL'} ${what}${pass ? '' : ' ' + more}`); };
 const phone = (host, uid, extra = {}) => { const got = [], l = { got, send: (m) => got.push(m), sendFast() {}, close() { l.closed = true; l.onclose(); } }; host.connect(l); l.onmsg({ k: 'hello', name: uid, uid, v: VERSION, ...extra }); return l; };
@@ -20,6 +20,12 @@ const run = (h, s) => { for (let i = 0; i < s * 60; i++) h.tick(); };
 { const [h] = room(1); for (let i = 0; i < 5; i++) h.addBot(); h.openArenas(); h.playKart(0); for (const q of [...h.km.ks.values()].slice(1, 5)) Object.assign(q, { ghost: true, bal: 0 }); const last = [...h.slots.values()].filter((s) => s.bot); h.km.ks.get(last[0].pid).ghost = false; for (const s of last.slice(1)) Object.assign(h.km.ks.get(s.pid), { ghost: true, bal: 0 }); phone(h, 'new'); ok('a friend taking a computer\'s seat does not end the battle', h.phase === 'kart' && !h.km.over && h.slots.size === 6); }
 { const [h] = room(1); h.openMap(); h.play(); h.lives = 0; h.quit(); ok('quitting after game over gives fresh lives', h.lives === 5); }
 { const [h] = room(1); const l = phone(h, 'x', { v: 'other' }); ok('a phone with a different version is told, not let in', h.slots.size === 1 && l.got[0]?.k === 'old'); }
+{ const D = { '>': [1, 0], '<': [-1, 0], v: [0, 1], '^': [0, -1] }, env = (A) => ({ A, go: true, others: [], boxes: [], shots: [], emit() {}, sfx() {}, fx() {} }); let n = 0, up = 0, worst = 0;
+  for (const A of ARENAS) {
+    for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const d = D[A.cell(x, z)]; if (!d || '<>^v#1Oj~'.includes(A.cell(x - d[0], z - d[1]))) continue; const k = new Kart(1, 0); k.reset((x + 0.5 - d[0] * 1.2) * CELL, (z + 0.5 - d[1] * 1.2) * CELL, Math.atan2(d[0], d[1])); k.sp = 18; let top = 0; for (let i = 0; i < 90; i++) { k.step({ steer: 0 }, env(A)); top = Math.max(top, k.y); } n++; if (top > 2.4 && top < 4) up++; }
+    for (let i = 0; i < 30; i++) { const k = new Kart(1, 0), s = A.spawns[i % 6]; k.help = true; k.reset(s[0], s[1], i * 0.7); for (let f = 0, run = 0; f < 600; f++) { k.step({ steer: 0 }, env(A)); if (f > 60) { run = Math.hypot(k.vx, k.vz) < 5 ? run + 1 : 0; worst = Math.max(worst, run); } } }
+  }
+  ok('karts can drive up every ramp', n > 40 && up === n, `${up} of ${n}`); ok('a kart left alone never gets stuck on a wall', worst < 60, `${worst} frames`); }
 { const k = new Kart(1, 1); k.reset(40, 40, 0); k.touch({ A: ARENAS[0], boxes: [], shots: [], others: [{ pid: 2, x: 41, y: k.y, z: 40, star: 10, ram: 0 }], emit: () => { k.inv = 165; }, sfx() {}, fx() {} }); ok('computer karts keep their full protection after a hit', k.inv === 165, String(k.inv)); }
 ok('silly angles cannot freeze the game', Math.abs(clampA(1e17)) <= Math.PI && Math.abs(clampA(-7) - (-7 + 2 * Math.PI)) < 1e-9);
 ok('broken messages are ignored', unpackPlayer([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null]) === null);

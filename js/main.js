@@ -53,10 +53,10 @@ function onPhase(p, m) {
   else if (p === 'full') { busy(null); leave(); note('That room already has 6 players.'); }
   else if (p === 'lobby') { if (m.phase === 'lobby' && screen !== 'lobby' && screen !== 'keys') { game.active = kart.active = false; game.ended = kart.ended = null; go('lobby'); } if (screen === 'play' && game.active && !kart.active) show('b-bub', game.players.length > 1 && !game.elim); renderLobby(); renderArenas(); }
   else if (p === 'map') { if (m.phase === 'map') { if (screen !== 'map') { kart.active = false; game.ended = kart.ended = null; go('map'); } renderMapBar(); } }
-  else if (p === 'play') { kart.active = false; input.shakeN = 0; input.free = game.sea; closeSheet(); if (game.sea) labels('Fire', 'Dash'); else labels('Run', 'Jump'); labels.p = null; go('play'); show('b-bub', game.players.length > 1 && !game.elim); }
+  else if (p === 'play') { kart.active = false; input.kart = false; input.shakeN = 0; input.free = game.sea; closeSheet(); if (game.sea) labels('Fire', 'Dash'); else labels('Run', 'Jump'); labels.p = null; go('play'); show('b-bub', game.players.length > 1 && !game.elim); }
   else if (p === 'end') setTimeout(() => { if (game.ended === m) showEnd(m); }, 700);
   else if (p === 'arena') { game.active = kart.active = false; game.ended = kart.ended = null; go('arena'); renderArenas(); getKR().catch(() => {}); }
-  else if (p === 'kplay') { game.active = false; input.free = false; labels('Item', 'Hop'); show('b-bub', false); startKartView(); go('play'); }
+  else if (p === 'kplay') { game.active = false; input.free = false; input.kart = true; labels('Item', 'Drift'); show('b-bub', false); startKartView(); go('play'); }
   else if (p === 'kend') setTimeout(() => { if (kart.ended === m) showKartEnd(m); }, 2200);
 }
 function labels(b, a) { $('btn-b').firstChild.textContent = b; $('btn-a').firstChild.textContent = a; }
@@ -193,7 +193,7 @@ function howTo() {
     b.append(el('h3', 'The Big Blue'), el('p', 'One giant ocean, 12 zones, about 10 minutes. Slide your left thumb to swim any way you like. Hold Fire to shoot. Tap Dash to burst forward. Pearls open the gates, so split up and find them. Watch out for the giant shark and the kraken at the end.'), el('p', 'On a jet ski, pull down to dive, then let go to rocket out of the water. On the hydro board, hold Rise to fly, then pull down to dive-bomb whatever is below you.'));
     const pw = (k) => (c) => { c.save(); c.scale(0.76, 0.76); drawPowerIcon(c, A, k); c.restore(); }; b.append(grid([[pw(P.SKI), 'Jet Ski', 'Fast on top of the water. Hit ramps to fly'], [pw(P.FLY), 'Hydro Board', 'Fly over the sea and dive-bomb'], [pw(P.CAR), 'Sub Car', 'A sports car that drives underwater and fires rockets'], [pw(P.ORCA), 'Orca Rush', 'Ride an orca. Nothing can hurt you'], [pw(P.TURBO), 'Turbo Fins', 'Swim a lot faster'], [pw(P.STORM), 'Storm Trident', 'Lightning that jumps between enemies'], [pw(P.TORP), 'Shark Torpedo', 'Chases its target, then blows up'], [pw(P.FROST), 'Frost Ray', 'Freezes whatever it hits'], [pw(P.SHIELD), 'Pearl Shield', 'Soaks up three hits'], [pw(P.HEART), 'Heart', 'One more life for the squad'], [(c) => { c.translate(0, -8); pearl(c, 0, 0, 8); }, 'Pearls', 'Find them all to open the gate'], [(c) => { c.translate(0, -7); c.scale(0.8, 0.8); drawCrown(c, A, 0, 0, 0); }, 'Golden Crowns', 'Six are hidden in the ocean']]));
     b.append(el('h3', 'Elimination'), el('p', 'The host picks this when starting any level, and chooses how many bubbles everyone gets. Each bubble is a life. Shoot, ram and stomp the others. When your last bubble pops you\'re out, and you can watch the rest. Last one floating wins, or the first to reach the finish.'));
-    b.append(el('h3', 'Balloon Battle'), el('p', 'Every kart starts with 4 balloons. Your kart drives itself forward, and you steer with your left thumb. Pull down to brake and reverse. Tap Hop to jump. Hold it while turning to drift, then let go for a boost. Drive through cigar boxes for power-ups and tap Item to use them. Lose all 4 balloons and you come back as a smoke ghost who can still cause trouble. Last one floating wins. Shake your phone to recover faster when you spin out.'));
+    b.append(el('h3', 'Balloon Battle'), el('p', 'Every kart starts with 4 balloons. Your kart drives itself forward, and you steer with your left thumb. Pull down and to the side to spin round fast, or straight down to brake and back up. Tap Drift to hop. Hold it while turning to slide round corners, then let go for a boost. Drive through cigar boxes for power-ups and tap Item to use them. Lose all 4 balloons and you come back as a smoke ghost who can still cause trouble. Last one floating wins. Shake your phone to recover faster when you spin out.'));
     b.append(grid(KITEMS.map((k, i) => [(c) => drawKartItem(c, i, 0, -9, 1), k.name, k.text])));
   });
 }
@@ -205,7 +205,7 @@ $('b-host').onclick = () => { sound.unlock(); fullscreen(); named(() => startHos
 input.tiltOn = store.get('tilt', '0') === '1';
 
 // ---------------------------------------------------------------- frame loop
-let last = 0, acc = 0;
+const TICK = 1000 / 60; let last = 0, acc = 0;
 // Older phones: if the picture is not smooth, draw it a little less sharp. If that does not help (battery saver holds phones at 30), put it back.
 const pace = { n: -40, sum: 0, was: 0, back: 1000, off: false };
 function smooth(dt) {
@@ -215,8 +215,8 @@ function smooth(dt) {
   if (a > 21 && R.cv.height > 560) { pace.was = a; pace.back = R.cap || 1000; set(Math.round(R.cv.height * 0.76)); }
 }
 function frame(now) {
-  requestAnimationFrame(frame); if (last) smooth(now - last); if (!last) last = now; acc += clamp(now - last, 0, 120); last = now; let n = 0;
-  while (acc >= 1000 / 60 && n++ < 6) { acc -= 1000 / 60; tick(); } if (n >= 6) acc = 0;
+  requestAnimationFrame(frame); if (last) smooth(now - last); if (!last) last = now; let el = clamp(now - last, 0, 120); const whole = Math.round(el / TICK) * TICK; if (whole && Math.abs(el - whole) < 4) el = whole; acc += el; last = now; /* a steady screen gets steady steps, so nothing judders */ let n = 0;
+  while (acc >= TICK - 0.01 && n++ < 6) { acc -= TICK; tick(); } if (n >= 6) acc = 0;
   try { draw(); } catch (e) { if (!frame.err) { frame.err = 1; console.error(e); } }
 }
 function tick() {

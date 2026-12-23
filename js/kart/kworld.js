@@ -35,7 +35,7 @@ export class KartMatch {
   }
   use(q, k, x, y, z, a, sp, back) {
     const f = back ? -1 : 1, fx = Math.sin(a) * f, fz = Math.cos(a) * f, add = (o) => { this.shots.push({ id: this.nid++, by: q.pid, born: this.t, age: 0, dead: false, vy: 0, ...o }); }, clear = (d) => { for (; d > 0; d -= 0.4) if (this.A.h(x + fx * d, z + fz * d) < y + 1.4) break; return d; };
-    if (k === K.RING || k === K.TRIPLE) { const d = clear(2.4), v = Math.max(36, Math.abs(sp) + 17); add({ kind: K.RING, x: x + fx * d, y: y + 0.9, z: z + fz * d, vx: fx * v, vz: fz * v, life: 330, n: 6 }); }
+    if (k === K.RING || k === K.TRIPLE) { const d = clear(2.4), v = Math.max(46, Math.abs(sp) + 24); add({ kind: K.RING, x: x + fx * d, y: y + 0.9, z: z + fz * d, vx: fx * v, vz: fz * v, life: 330, n: 6 }); }
     else if (k === K.MOTH) { const d = clear(2.4); add({ kind: K.MOTH, x: x + fx * d, y: y + 1.6, z: z + fz * d, a: a + (back ? Math.PI : 0), life: 600 }); }
     else if (k === K.TRAP) { const mine = this.shots.filter((s) => s.kind === K.TRAP && s.by === q.pid); if (mine.length >= 3) mine[0].dead = true; let d = 2.8; for (; d > 0; d -= 0.4) if (this.A.h(x - Math.sin(a) * d, z - Math.cos(a) * d) < y + 1) break; add({ kind: K.TRAP, x: x - Math.sin(a) * d, y, z: z - Math.cos(a) * d, vx: 0, vz: 0, life: 60 * 50 }); }
     else if (k === K.BOMB) { const d = clear(1.6), v = 13 + Math.max(0, sp) * 0.7; add({ kind: K.BOMB, x: x + fx * d, y: y + 1.8, z: z + fz * d, vx: fx * v, vz: fz * v, vy: 8.5, life: 130 }); }

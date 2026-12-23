@@ -1,17 +1,18 @@
 // Battle arenas, described as a grid of 4-unit cells. Every cell has a height, so karts climb ramps, drop off roofs and get blocked by walls.
 import { ell, rr, line, lg, poly, star } from '../art.js';
-export const CELL = 4, N = 22, SIZE = N * CELL, DECK = 2.6, WALL = 5.2;
+export const CELL = 7, N = 20, SIZE = N * CELL, DECK = 2.6, WALL = 5.2;
 
-const BALES = ['......................', '.s........oo........s.', '...1111........1111...', '...1OO1...##...1OO1...', '...1111<..##..>1111...', '...1111<......>1111...', '....^^..........^^....', '..........bb..........', '...##....j..j....##...', '.s..................s.', '..o....b..##..b....o..', '..o....b..##..b....o..', '......................', '...##....j..j....##...', '..........bb..........', '....vv..........vv....', '...1111<......>1111...', '...1111<..##..>1111...', '...1OO1...##...1OO1...', '...1111........1111...', '.s........oo........s.', '......................'];
-const PLAZA = ['......................', '.s....o........o....s.', '..###....####....###..', '..###....####....###..', '..#................#..', '....j....b..b....j....', '..........vv..........', '..##...11111111...##..', '.......1O1111O1.......', '......>111##111<......', '.s.o..>11####11<..o.s.', '...o..>11####11<..o...', '......>111##111<......', '.......1O1111O1.......', '..##...11111111...##..', '..........^^..........', '....j....b..b....j....', '..#................#..', '..###....####....###..', '..###....####....###..', '.s....o........o....s.', '......................'];
+// . ground  # wall  1 raised deck  o box  O box on a deck  > < v ^ ramps (pointing uphill)  b boost  j jump  s start  ~ embers
+const BALES = ['....................', '.s.......oo.......s.', '....................', '....##...jj...##....', '..........s.........', '......b......b......', '...vv..........vv...', '...11...vvvv...11...', '...OO..>1111<..OO...', '.o.11..>1OO1<..11.o.', '.o.11..>1OO1<..11.o.', '...OO..>1111<..OO...', '...11...^^^^...11...', '...^^..........^^...', '......b......b......', '.........s..........', '....##...jj...##....', '....................', '.s.......oo.......s.', '....................'];
+const PLAZA = ['....................', '.s.......oo.......s.', '....................', '...###........###...', '...###...bb...###...', '...###........###...', '..o.....vvvv.....o..', '.......1O11O1.......', '......>111111<......', 'so.b..>11##11<..b.o.', '.o.b..>11##11<..b.os', '......>111111<......', '.......1O11O1.......', '..o.....^^^^.....o..', '...###........###...', '...###...bb...###...', '...###........###...', '....................', '.s.......oo.......s.', '....................'];
+const RIM = 9.4, MID = (N - 1) / 2;
 function tray() {
-  const g = []; for (let z = 0; z < N; z++) { let r = ''; for (let x = 0; x < N; x++) { const dx = x - 10.5, dz = z - 10.5, d = Math.hypot(dx, dz), cx = Math.abs(dx) < 1, cz = Math.abs(dz) < 1; r += d > 10.8 ? '#' : d < 2.2 ? (d < 1 ? 'O' : '1') : d < 4.9 ? (cx ? (d < 3.2 ? (dz < 0 ? 'v' : '^') : '.') : cz ? (d < 3.2 ? (dx < 0 ? '>' : '<') : '.') : '~') : '.'; } g.push(r); }
-  const put = (x, z, c) => { g[z] = g[z].slice(0, x) + c + g[z].slice(x + 1); };
-  for (const [x, z] of [[4, 4], [17, 4], [4, 17], [17, 17], [10, 2], [11, 2], [10, 19], [11, 19], [2, 10], [2, 11], [19, 10], [19, 11]]) put(x, z, 'o');
-  for (const [x, z] of [[7, 3], [14, 3], [7, 18], [14, 18], [3, 7], [3, 14], [18, 7], [18, 14]]) put(x, z, '#');
-  for (const [x, z] of [[6, 6], [15, 6], [6, 15], [15, 15]]) put(x, z, 'j'); for (const [x, z] of [[10, 5], [11, 5], [10, 16], [11, 16], [5, 10], [5, 11], [16, 10], [16, 11]]) put(x, z, 'b');
-  for (const [x, z] of [[5, 2], [16, 2], [1, 9], [20, 12], [5, 19], [16, 19]]) put(x, z, 's'); return g;
+  const g = []; for (let z = 0; z < N; z++) { let r = ''; for (let x = 0; x < N; x++) { const dx = x - MID, dz = z - MID, X = Math.abs(dx), Z = Math.abs(dz), d = Math.hypot(dx, dz); r += d > RIM ? '#' : X < 2 && Z < 2 ? (X < 1 && Z < 1 ? 'O' : '1') : X < 2 && Z < 3 ? (dz < 0 ? 'v' : '^') : Z < 2 && X < 3 ? (dx < 0 ? '>' : '<') : X === 4.5 && Z === 4.5 ? '~' : '.'; } g.push(r); }
+  const put = (c, ...l) => { for (const [x, z] of l) for (const [a, b] of [[x, z], [N - 1 - x, z], [x, N - 1 - z], [N - 1 - x, N - 1 - z]]) g[b] = g[b].slice(0, a) + c + g[b].slice(a + 1); };
+  put('o', [9, 1], [1, 9], [3, 3]); put('#', [6, 3]); put('b', [9, 4], [4, 9]); put('j', [2, 6]);
+  for (const [x, z] of [[7, 1], [12, 1], [7, 18], [12, 18], [1, 7], [18, 12]]) g[z] = g[z].slice(0, x) + 's' + g[z].slice(x + 1); return g;
 }
+export const onRim = (x, z) => Math.hypot(x - MID, z - MID) > RIM;
 
 export class Arena {
   constructor(name, theme, grid, blurb, song) {
@@ -35,9 +36,9 @@ export class Arena {
 }
 
 export const ARENAS = [
-  new Arena('The Bale Yard', 'fields', BALES, 'Four tobacco forts with ramps and rooftops to defend.', 'kart1'),
-  new Arena('Plaza Vieja', 'havana', PLAZA, 'Narrow night streets around a raised fountain square.', 'kart2'),
-  new Arena('The Big Ashtray', 'ash', tray(), 'Round and round the ember pit. Don\'t fall in.', 'kart3'),
+  new Arena('The Bale Yard', 'fields', BALES, 'Wide open field with a hill in the middle and two long bridges.', 'kart1'),
+  new Arena('Plaza Vieja', 'havana', PLAZA, 'Big night avenues around a raised fountain square.', 'kart2'),
+  new Arena('The Big Ashtray', 'ash', tray(), 'Fight for the middle. Stay out of the ember pits.', 'kart3'),
 ];
 
 export const PAL = {
@@ -68,7 +69,7 @@ export function drawArenaPreview(cv, a) {
   cv.width = 480; cv.height = 300; const c = cv.getContext('2d'); c.fillStyle = { fields: '#7ed3f2', havana: '#2b1657', ash: '#4a1410' }[a.theme]; c.fillRect(0, 0, 480, 300); const t = document.createElement('canvas'); t.width = t.height = 352; const p = t.getContext('2d'); paintArena(p, a, 352);
   // Oblique view with raised blocks
   c.save(); c.translate(240, 26); c.transform(0.72, 0.36, -0.72, 0.36, 0, 0); c.drawImage(t, 0, 0, 330, 330); c.restore(); const s = 330 / N, iso = (x, z, h) => [240 + (x - z) * s * 0.72, 26 + (x + z) * s * 0.36 - h * 7], P = PAL[a.theme], bl = ['#f6a58b', '#7fc8c0', '#f7cf6e', '#9db7e8', '#f08fa8'];
-  for (let q = 0; q < N * 2; q++) for (let x = 0; x < N; x++) { const z = q - x; if (z < 0 || z >= N) continue; const ch = a.cell(x, z); if (!'#1O'.includes(ch)) continue; if (a.theme === 'ash' && ch === '#' && Math.hypot(x - 10.5, z - 10.5) > 10.8) continue; const h = ch === '#' ? 3.4 : 1.8, top = ch === '#' ? (a.theme === 'havana' ? bl[(x >> 2) + (z >> 2) & 3] : P.wall) : P.deck; poly(c, [iso(x, z + 1, h), iso(x + 1, z + 1, h), iso(x + 1, z + 1, 0), iso(x, z + 1, 0)], P.side); poly(c, [iso(x + 1, z, h), iso(x + 1, z + 1, h), iso(x + 1, z + 1, 0), iso(x + 1, z, 0)], P.deckLine); poly(c, [iso(x, z, h), iso(x + 1, z, h), iso(x + 1, z + 1, h), iso(x, z + 1, h)], top); }
-  for (const [x, , z] of a.boxes) { const [X, Y] = iso(x / 4, z / 4, a.at(x, z) === 'O' ? 3 : 1.2); rr(c, X - 5, Y - 6, 10, 10, 2, '#ffc93d', '#2a1208', 1.6); }
+  for (let q = 0; q < N * 2; q++) for (let x = 0; x < N; x++) { const z = q - x; if (z < 0 || z >= N) continue; const ch = a.cell(x, z); if (!'#1O'.includes(ch)) continue; if (a.theme === 'ash' && ch === '#' && onRim(x, z)) continue; const h = ch === '#' ? 3.4 : 1.8, top = ch === '#' ? (a.theme === 'havana' ? bl[(x >> 2) + (z >> 2) & 3] : P.wall) : P.deck; poly(c, [iso(x, z + 1, h), iso(x + 1, z + 1, h), iso(x + 1, z + 1, 0), iso(x, z + 1, 0)], P.side); poly(c, [iso(x + 1, z, h), iso(x + 1, z + 1, h), iso(x + 1, z + 1, 0), iso(x + 1, z, 0)], P.deckLine); poly(c, [iso(x, z, h), iso(x + 1, z, h), iso(x + 1, z + 1, h), iso(x, z + 1, h)], top); }
+  for (const [x, , z] of a.boxes) { const [X, Y] = iso(x / CELL, z / CELL, a.at(x, z) === 'O' ? 3 : 1.2); rr(c, X - 5, Y - 6, 10, 10, 2, '#ffc93d', '#2a1208', 1.6); }
   [['#e8392f', 5, 9], ['#2f7de8', 15, 7], ['#2fb35a', 9, 15]].forEach(([col, x, z]) => { const [X, Y] = iso(x, z, 0); for (const d of [-7, 0, 7]) { line(c, [[X, Y - 6], [X + d, Y - 22]], '#fff', 1); ell(c, X + d, Y - 27, 5, 6, col, '#2a1208', 1.4); } rr(c, X - 8, Y - 8, 16, 8, 3, '#8a5023', '#2a1208', 1.6); });
 }

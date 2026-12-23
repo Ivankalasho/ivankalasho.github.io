@@ -24,9 +24,9 @@ export class KartGame {
     }
   }
   start(m) {
-    this.run = m.run; this.idx = m.arena; this.A = ARENAS[m.arena]; this.me = new Kart(this.pid, this.info(this.pid).char); this.me.reset(m.x, m.z, m.a); if (m.late) { this.me.y = 8; this.me.ground = false; this.me.inv = 200; }
+    this.run = m.run; this.idx = m.arena; this.A = ARENAS[m.arena]; this.me = new Kart(this.pid, this.info(this.pid).char); this.me.help = true; this.me.reset(m.x, m.z, m.a); if (m.late) { this.me.y = 8; this.me.ground = false; this.me.inv = 200; }
     this.t = m.t; this.drift = 0; this.snaps = []; this.others = []; this.shots = []; this.gone = new Set(); this.boxes = this.A.boxes.map(([x, y, z]) => ({ x, y, z, on: true, lock: 0, grow: 1 }));
-    this.tab = new Map(); this.readTable(m.st); this.left = 180; this.parts = []; this.toasts = []; this.fog = 0; this.shake = 0; this.flash = 0; this.go = 0; this.ended = null; this.over = false; this.evq = []; this.seq = 0; this.early = 0; this.count = 9; this.warn = 0; this.pops = []; this.fly = [];
+    this.tab = new Map(); this.readTable(m.st); this.left = 180; this.parts = []; this.toasts = []; this.fog = 0; this.shake = 0; this.flash = 0; this.go = 0; this.ended = null; this.over = false; this.evq = []; this.seq = 0; this.early = 0; this.count = 9; this.warn = 0; this.lock = null; this.pops = []; this.fly = [];
     const g = this; this.env = { get A() { return g.A; }, get go() { return g.t >= 0 && !g.over; }, get others() { return g.others; }, get boxes() { return g.boxes; }, get shots() { return g.shots; }, emit: (...e) => { if (e[0] === 'hit' && e[3] > 0) g.gone.add(e[3]); g.evq.push(e); }, sfx: (n, a) => g.sfx(n, a), fx: (n, ...a) => g.local(n, ...a) };
     this.active = true; this.io.phase('kplay', m); this.io.music(this.A.song); this.mus = this.A.song;
   }
@@ -50,7 +50,7 @@ export class KartGame {
     this.time++; if (!this.active) return; const d = this.drift; this.drift = d * 0.9; const was = this.t; this.t += Math.abs(d) < 0.6 ? 1 : 1 + clamp(d * 0.06, -0.4, 0.4); if (this.isHost) this.t = Math.round(this.t); this.blend();
     const c = this.t < 0 ? Math.ceil(-this.t / 60) : 0; if (c !== this.count) { if (c > 0 && c <= 3) this.sfx('count'); if (c === 0 && this.count < 9) { this.sfx('go'); this.go = 70; if (this.early > -26 && this.early < 0) { this.me.boost = 55; this.sfx('boost'); this.local('boost'); this.toast('Rocket start!'); } } this.count = c; } if (was < 0 && inp.a && !this.me.prevA) this.early = this.t;
     if (this.go > 0) this.go--; for (const b of this.boxes) { if (b.lock > 0) b.lock--; if (b.grow < 1) b.grow = Math.min(1, b.grow + 0.06); }
-    inp.idle = menu || this.over; const me = this.me; me.ghost = !!this.tab.get(this.pid)?.ghost || me.ghost; me.step(inp, this.env);
+    inp.idle = menu || this.over; const me = this.me; me.ghost = !!this.tab.get(this.pid)?.ghost || me.ghost; me.step(inp, this.env); this.lock = me.item && me.roll === 0 && !me.ghost && this.t > 0 && !this.over ? me.aim(me.item.kind, inp.down, this.env)?.pid ?? null : null;
     this.seq++; if (this.evq.length) { this.io.send({ k: 'Ke', run: this.run, e: this.evq }); this.evq = []; } if (this.seq % 2 === 0) this.io.sendFast({ k: 'Kp', run: this.run, q: this.seq, s: packKart(me) });
     if (this.fog > 0) this.fog--; if (this.flash > 0) this.flash--; if (this.shake > 0.05) this.shake *= 0.9; else this.shake = 0;
     // Something chasing me?
@@ -92,7 +92,7 @@ export class KartGame {
       case 'band': if (a !== me && o) { this.sfxAt('power', o.x, o.z); this.toast(`${N(a)} put on a Gold Band. Run!`, this.info(a).char); } break;
       case 'h': {
         if (o) { const h = o.y + 3.1; this.burst(4, o.x, h, o.z, 14, 0.2, { c: CHARS[this.info(a).char].color, g: -0.01, r: 0.4 }); this.burst(3, o.x, h - 1, o.z, 8, 0.2, { c: '#ffffff', r: 0.7 }); }
-        if (a === me) { if (c !== 'ember') this.me.knock(c); this.shake = 1.2; this.flash = 10; this.sfx('pop'); this.sfx('spinout'); this.io.buzz([40, 40, 90]); this.toast(b >= 0 ? `${N(b)} popped your balloon!` : 'You fell in the embers!', b >= 0 ? this.info(b).char : null); } else { if (o) this.sfxAt('pop', o.x, o.z); if (b === me) { this.sfx('gotitem'); this.io.buzz(30); this.toast(`You popped ${N(a)}!`, this.info(a).char); this.pops.push(this.time); } }
+        if (a === me) { if (c !== 'ember') this.me.knock(c); this.shake = 1.2; this.flash = 10; this.sfx('pop'); this.sfx('spinout'); this.io.buzz([40, 40, 90]); this.toast(b >= 0 ? `${N(b)} popped your balloon!` : c === 'ember' ? 'You fell in the embers!' : 'Oops, hit by your own power-up!', b >= 0 ? this.info(b).char : null); } else { if (o) this.sfxAt('pop', o.x, o.z); if (b === me) { this.sfx('gotitem'); this.io.buzz(30); this.toast(`You popped ${N(a)}!`, this.info(a).char); this.pops.push(this.time); } }
         if (b === me || a === me || d === 0) break; break;
       }
       case 'st': if (a === me) this.toast(`Balloon stolen from ${N(b)}!`, this.info(b).char); break;
