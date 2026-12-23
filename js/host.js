@@ -90,7 +90,7 @@ export class Host {
   sendMap(link) { if (link) link.send(this.mapMsg()); else this.all(this.mapMsg()); }
 
   // ------------------------------------------------------------ flow
-  // o: { rounds, open, beat }. Con Con needs at least two at the table.
+  // o: { rounds }. Con Con needs at least two at the table.
   playCards(o) { if (this.busy) return; if (this.slots.size < 2) while (this.slots.size < 4) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new CardMatch(this, o); }
   openArenas() { this.world = null; this.km = null; this.cm = null; this.phase = 'arena'; this.sendLobby(); this.all({ k: 'Ka' }); }
   playKart(i) { if (this.phase !== 'arena' || !ARENAS[i]) return; while (this.slots.size < 2) this.addBot(); this.phase = 'kart'; this.km = new KartMatch(this, i); }

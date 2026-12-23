@@ -57,13 +57,20 @@ function small(c, id, w, h) { // on the table: just the rank and the suit, as bi
   const s = suit(id), col = s % 2 ? RED : BLACK, t = RANKS[rank(id)]; c.save(); c.translate(w * 0.27, h * 0.22); if (t === '10') c.scale(0.8, 1); word(c, t, 0, 0, w * 0.6, col); c.restore(); pip(c, s, w * 0.27, h * 0.56, w * 0.19); pip(c, s, w * 0.67, h * 0.76, w * 0.25);
 }
 
+// A joker that is standing in for a card: joker colours, with that card's number and suit on a white label
+function standIn(c, id, w, h) {
+  box(c, 1, 1, w - 2, h - 2, w * 0.1); const g = c.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#ff5f8f'); g.addColorStop(0.5, '#a34fe0'); g.addColorStop(1, '#1f8fe0'); c.fillStyle = g; c.fill(); c.strokeStyle = 'rgba(60,30,10,.55)'; c.lineWidth = 2; c.stroke(); const s = suit(id), t = RANKS[rank(id)]; box(c, w * 0.045, w * 0.045, w * 0.47, h * 0.7, w * 0.07); c.fillStyle = '#fff'; c.fill();
+  c.save(); c.translate(w * 0.28, h * 0.215); if (t === '10') c.scale(0.76, 1); word(c, t, 0, 0, w * 0.56, s % 2 ? RED : BLACK); c.restore(); pip(c, s, w * 0.28, h * 0.54, w * 0.185); star8(c, w * 0.28, h * 0.865, w * 0.125, '#fff', 0.5); c.save(); c.translate(w * 0.77, h * 0.5); c.rotate(-Math.PI / 2); c.font = `800 ${w * 0.4}px "Barlow Condensed", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round'; c.lineWidth = w * 0.06; c.strokeStyle = BLACK; c.strokeText('JOKER', 0, 0); c.fillStyle = '#fff'; c.fillText('JOKER', 0, 0); c.restore();
+}
+export const placeAs = (f) => `${((f % 13) / 12) * 100}% ${(Math.floor(f / 13) / 3) * 100}%`;
+
 let made = null;
-// Draws both sheets once and hands back their addresses.
+// Draws the sheets once and hands back their addresses.
 export function deckSheets() {
   return (made ||= (async () => {
     try { await Promise.all(['800 40px "Barlow Condensed"', '400 40px "Shrikhand"'].map((f) => document.fonts.load(f, 'AKQJ10'))); } catch { /* the plain font will do */ }
-    const art = new Cache(4), sheet = async (w, h, draw) => { const cv = document.createElement('canvas'); cv.width = w * COLS; cv.height = h * ROWS; const c = cv.getContext('2d'); for (let i = 0; i <= BACK; i++) { c.save(); c.translate((i % COLS) * w, Math.floor(i / COLS) * h); c.beginPath(); c.rect(0, 0, w, h); c.clip(); draw(c, i, w, h); c.restore(); } const url = await new Promise((r) => cv.toBlob((b) => r(b ? URL.createObjectURL(b) : cv.toDataURL()), 'image/png')); cv.width = cv.height = 0; return url; };
-    const big = await sheet(180, 258, (c, i, w, h) => (i === BACK ? back(c, w, h) : face(c, art, i, w, h))), mini = await sheet(104, 146, (c, i, w, h) => (i === BACK ? back(c, w, h) : small(c, i, w, h))); return { big, mini };
+    const art = new Cache(4), sheet = async (w, h, draw, cols = COLS, rows = ROWS, n = BACK + 1) => { const cv = document.createElement('canvas'); cv.width = w * cols; cv.height = h * rows; const c = cv.getContext('2d'); for (let i = 0; i < n; i++) { c.save(); c.translate((i % cols) * w, Math.floor(i / cols) * h); c.beginPath(); c.rect(0, 0, w, h); c.clip(); draw(c, i, w, h); c.restore(); } const url = await new Promise((r) => cv.toBlob((b) => r(b ? URL.createObjectURL(b) : cv.toDataURL()), 'image/png')); cv.width = cv.height = 0; return url; };
+    const big = await sheet(180, 258, (c, i, w, h) => (i === BACK ? back(c, w, h) : face(c, art, i, w, h))), mini = await sheet(104, 146, (c, i, w, h) => (i === BACK ? back(c, w, h) : small(c, i, w, h))), jk = await sheet(140, 200, standIn, 13, 4, 52); return { big, mini, jk };
   })());
 }
 // The table: deep green felt in a wooden rim with a gold star border

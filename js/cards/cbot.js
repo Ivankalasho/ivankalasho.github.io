@@ -1,22 +1,24 @@
 // How the computer players think. They only look at what their own seat can see: their hand, the table and the top card.
-import { isJ, suit, rank, pts, bestSplit, hitMeld, swapMeld, conCon } from './rules.js';
+import { OPEN, isJ, suit, rank, pts, bestSplit, ways, wayKey, hitMeld, swapMeld, conCon } from './rules.js';
 
 export function think(M, i) {
   const s = M.seats[i], h = s.hand, top = M.disc[M.disc.length - 1];
   if (s.con) { if (M.phase === 'draw') return { a: 'draw' }; if (conCon(h)) return { a: 'win' }; const c = worst(M, s); return { a: 'disc', c: c === M.took ? h.find((o) => o !== c) : c }; } // sitting in for somebody who called Con Con and dropped out
   if (M.phase === 'draw') { if (top !== undefined && useful(M, s, top)) return { a: 'take' }; return { a: 'draw' }; }
   const used = (c) => M.took === null || M.took !== c;
-  if (!s.down) { const b = bestSplit(h, M.took); if (b.pts >= M.need() && b.melds.length) return { a: 'down', m: b.melds.map((m) => m.c) }; if (M.took !== null) return { a: 'back' }; return { a: 'disc', c: worst(M, s) }; }
+  if (!s.down) { const b = bestSplit(h, M.took); if (b.pts >= OPEN && b.melds.length) return lay(M, s, b); if (M.took !== null) return { a: 'back' }; return { a: 'disc', c: worst(M, s) }; }
   // Already down: call a joker, take one off the table, then get rid of everything that fits
   if (h.some((c) => isJ(c) && !s.told.has(c))) return { a: 'joker' };
   for (const c of h) for (const m of M.melds) if (swapMeld(m, c)) return { a: 'swap', m: m.id, c };
-  const b = h.length > 3 ? bestSplit(h) : { melds: [] }; if (b.melds.length) return { a: 'down', m: b.melds.map((m) => m.c) };
+  const b = h.length > 3 ? bestSplit(h) : { melds: [] }; if (b.melds.length) return lay(M, s, b);
   if (h.length > 1) for (const c of [...h].sort((x, y) => used(x) - used(y) || cost(y) - cost(x))) for (const m of M.melds) if (hitMeld(m, c)) return { a: 'hit', m: m.id, c: [c] };
   if (M.took !== null) return { a: 'back' }; return { a: 'disc', c: worst(M, s) };
 }
+// Puts pairs down. In a set, the joker becomes the card the others are least likely to be holding.
+function lay(M, s, b) { const seen = [...s.hand, ...M.disc, ...M.melds.flatMap((m) => m.c)].filter((c) => !isJ(c)).map((c) => c % 52), gone = (m) => m.c.reduce((a, c, i) => a + (isJ(c) ? seen.filter((q) => q === m.u[i] * 13 + m.r[i] - 1).length : 0), 0); return { a: 'down', m: b.melds.map((m) => m.c), w: b.melds.map((m) => { const l = ways(m.c); return wayKey(m.t === 's' ? l.reduce((x, y) => (gone(y) > gone(x) ? y : x)) : l[0]); }) }; }
 const cost = (c) => (isJ(c) ? 0 : pts(rank(c)));
 function useful(M, s, c) {
-  if (!s.down) { const b = bestSplit([...s.hand, c], c); return b.melds.length > 0 && b.pts >= M.need(); }
+  if (!s.down) { const b = bestSplit([...s.hand, c], c); return b.melds.length > 0 && b.pts >= OPEN; }
   if (s.hand.length < 1) return false; if (M.melds.some((m) => hitMeld(m, c) || swapMeld(m, c))) return true; if (s.hand.length < 3) return false; return bestSplit([...s.hand, c], c).melds.some((m) => m.c.includes(c));
 }
 // The card to throw away: not in a pair, few friends in the hand, heavy, and not a present for somebody who is already down.

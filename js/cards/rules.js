@@ -1,7 +1,7 @@
 // The rules of Con Con, on their own so the host, the phones and the computer players all judge a hand the same way.
 // Cards are numbers: 0-51 is one deck, the next 52 the second deck, and so on. 200 and up are jokers. Ranks: 1 Ace, 11 Jack, 12 Queen, 13 King, 14 Ace on top of a King.
 export const SUITS = ['♠', '♥', '♣', '♦'], RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
-export const HAND = 14, WIN = -25, OUT = 100; // the winner's X, and what it costs never to have gone down
+export const HAND = 14, OPEN = 51, WIN = -25, OUT = 100; // cards each, points to go down, the winner's X, and what it costs never to have gone down
 export const isJ = (c) => c >= 200, suit = (c) => Math.floor((c % 52) / 13), rank = (c) => (c % 13) + 1, isRed = (c) => suit(c) % 2 === 1;
 export const pts = (r) => (r === 1 || r >= 10 ? 10 : r); // an Ace is always 10, high or low
 export const cardName = (c) => (isJ(c) ? 'Joker' : RANKS[rank(c)] + SUITS[suit(c)]);
@@ -15,35 +15,41 @@ export function shuffle(d, rnd = Math.random) { for (let i = d.length - 1; i > 0
 export const meldPts = (m) => m.r.reduce((a, r) => a + pts(r), 0);
 const fair = (cards) => { const j = cards.filter(isJ).length; return cards.length - j > j; }; // more real cards than jokers
 
-// Turns loose cards into a pair: a set (one rank, different suits) or a run (one suit, in a row). Returns null when they don't make one.
-// { t: 's' | 'r', c: cards in order, r: the rank each one stands for, s: suit of a run }
-export function makeMeld(cards) {
-  if (cards.length < 3 || cards.length > 13 || new Set(cards).size !== cards.length || !fair(cards)) return null;
+// Every way to read loose cards as a pair: a set (one rank, different suits) or a run (one suit, in a row). There is more than one
+// when a joker could be different cards, and then the player picks. The one worth most comes first; no way at all gives an empty list.
+// { t: 's' | 'r', c: cards in order, r: the rank each one stands for, u: the suit each one stands for }
+export function ways(cards) {
+  if (cards.length < 3 || cards.length > 13 || new Set(cards).size !== cards.length || !fair(cards)) return [];
   const nat = cards.filter((c) => !isJ(c)), jk = cards.filter(isJ), out = [];
-  if (cards.length <= 4 && nat.every((c) => rank(c) === rank(nat[0])) && new Set(nat.map(suit)).size === nat.length) { const c = [...nat].sort((a, b) => suit(a) - suit(b)).concat(jk); out.push({ t: 's', c, r: c.map(() => rank(nat[0])) }); }
-  if (nat.every((c) => suit(c) === suit(nat[0]))) for (const top of nat.some((c) => rank(c) === 1) ? [true, false] : [false]) {
-    const at = new Map(nat.map((c) => [rank(c) === 1 && top ? 14 : rank(c), c])); if (at.size !== nat.length) continue; let lo = Math.min(...at.keys()), hi = Math.max(...at.keys()); let spare = jk.length - (hi - lo + 1 - nat.length); if (spare < 0) continue;
-    while (spare > 0 && hi < 14) { hi++; spare--; } while (spare > 0 && lo > 1) { lo--; spare--; } if (spare || (lo === 1 && hi === 14)) continue;
-    const c = [], r = [], j = [...jk]; for (let k = lo; k <= hi; k++) { c.push(at.get(k) ?? j.shift()); r.push(k); } out.push({ t: 'r', c, r, s: suit(nat[0]) });
+  if (cards.length <= 4 && nat.every((c) => rank(c) === rank(nat[0])) && new Set(nat.map(suit)).size === nat.length) {
+    const free = [0, 1, 2, 3].filter((s) => !nat.some((c) => suit(c) === s)), add = (k, l) => { if (l.length === jk.length) { const p = [...nat.map((c) => [suit(c), c]), ...l.map((s, q) => [s, jk[q]])].sort((a, b) => a[0] - b[0]); out.push({ t: 's', c: p.map((q) => q[1]), r: p.map(() => rank(nat[0])), u: p.map((q) => q[0]) }); return; } for (let q = k; q < free.length; q++) add(q + 1, [...l, free[q]]); }; add(0, []);
+  } else if (nat.every((c) => suit(c) === suit(nat[0]))) for (const top of nat.some((c) => rank(c) === 1) ? [true, false] : [false]) {
+    const at = new Map(nat.map((c) => [rank(c) === 1 && top ? 14 : rank(c), c])); if (at.size !== nat.length) continue; const lo = Math.min(...at.keys()), hi = Math.max(...at.keys()), n = cards.length;
+    for (let a = Math.max(1, hi - n + 1); a <= lo && a + n - 1 <= 14; a++) { const j = [...jk], c = [], r = []; for (let k = a; k < a + n; k++) { c.push(at.get(k) ?? j.shift()); r.push(k); } out.push({ t: 'r', c, r, u: c.map(() => suit(nat[0])) }); }
   }
-  return out.sort((a, b) => meldPts(b) - meldPts(a))[0] || null;
+  return out.sort((a, b) => meldPts(b) - meldPts(a) || b.r[0] - a.r[0]);
 }
+export const makeMeld = (cards) => ways(cards)[0] || null;
+// A short name for one of those ways, so a phone can tell the host which one was picked.
+export const wayKey = (m) => (m.t === 'r' ? 'r' + m.r[0] : 's' + m.u.filter((_, i) => isJ(m.c[i])).join(''));
+// Four real cards, one of every suit: that pair is finished and goes to the throw pile.
+export const isKilled = (m) => m.t === 's' && m.c.length === 4 && !m.c.some(isJ);
 
-// Add one card to a pair that is already on the table ("hit" it). Returns the bigger pair, or null.
-export function hitMeld(m, c) {
-  if (m.c.includes(c) || !fair([...m.c, c])) return null;
-  if (m.t === 's') { if (m.c.length > 3 || (!isJ(c) && (rank(c) !== m.r[0] || m.c.some((o) => !isJ(o) && suit(o) === suit(c))))) return null; return { ...m, c: [...m.c, c], r: [...m.r, m.r[0]] }; }
-  const lo = m.r[0], hi = m.r[m.r.length - 1]; if (m.c.length > 12) return null; const up = () => ({ ...m, c: [...m.c, c], r: [...m.r, hi + 1] }), down = () => ({ ...m, c: [c, ...m.c], r: [lo - 1, ...m.r] });
-  if (isJ(c)) return hi < 14 ? up() : lo > 1 ? down() : null; if (suit(c) !== m.s) return null; const k = rank(c);
-  if (hi < 14 && (k === hi + 1 || (k === 1 && hi === 13))) return up(); if (lo > 1 && k === lo - 1) return down(); return null;
+// Every way to add one card to a pair that is on the table ("hit" it).
+function hits(m, c) {
+  if (m.c.includes(c) || !fair([...m.c, c])) return [];
+  if (m.t === 's') { if (m.c.length > 3) return []; const s = isJ(c) ? [0, 1, 2, 3].find((q) => !m.u.includes(q)) : suit(c); return !isJ(c) && (rank(c) !== m.r[0] || m.u.includes(s)) ? [] : [{ ...m, c: [...m.c, c], r: [...m.r, m.r[0]], u: [...m.u, s] }]; }
+  const lo = m.r[0], hi = m.r[m.r.length - 1], s = m.u[0], j = isJ(c), k = rank(c), out = []; if (m.c.length > 12 || (!j && suit(c) !== s)) return [];
+  if (hi < 14 && (j || k === hi + 1 || (k === 1 && hi === 13))) out.push({ ...m, c: [...m.c, c], r: [...m.r, hi + 1], u: [...m.u, s] }); if (lo > 1 && (j || k === lo - 1)) out.push({ ...m, c: [c, ...m.c], r: [lo - 1, ...m.r], u: [s, ...m.u] }); return out;
 }
-// Put the real card where a joker is standing, and pick the joker up. Returns { m, j } or null.
+export const hitMeld = (m, c) => hits(m, c)[0] || null;
+// Add several cards in any order that works. Again every way, because a joker can go on either end.
+export function hitWays(m, cards) { let now = [[m, cards]]; for (let n = cards.length; n > 0; n--) { const next = new Map(); for (const [g, left] of now) for (const c of left) for (const q of hits(g, c)) next.set(q.c.join(), [q, left.filter((o) => o !== c)]); now = [...next.values()]; } const seen = new Map(); for (const [g] of now) if (!seen.has(wayKey(g))) seen.set(wayKey(g), g); return [...seen.values()].sort((a, b) => meldPts(b) - meldPts(a)); }
+// Put the real card where a joker is standing, and pick the joker up. It has to be the very card the joker stands for. Returns { m, j } or null.
 export function swapMeld(m, c) {
-  if (isJ(c)) return null; const i = m.c.findIndex((o, k) => isJ(o) && (m.t === 's' ? rank(c) === m.r[0] && !m.c.some((q) => !isJ(q) && suit(q) === suit(c)) : suit(c) === m.s && (rank(c) === m.r[k] || (rank(c) === 1 && m.r[k] === 14)))); if (i < 0) return null;
+  if (isJ(c)) return null; const i = m.c.findIndex((o, k) => isJ(o) && m.u[k] === suit(c) && rank(c) === (m.r[k] === 14 ? 1 : m.r[k])); if (i < 0) return null;
   const k = [...m.c], j = k[i]; k[i] = c; return { m: { ...m, c: k }, j };
 }
-// Add several cards in whatever order works.
-export function hitMany(m, cards) { let left = [...cards], g = m; while (left.length) { const i = left.findIndex((c) => hitMeld(g, c)); if (i < 0) return null; g = hitMeld(g, left[i]); left.splice(i, 1); } return g; }
 
 // Every pair you could make out of these cards, as { mask, m }.
 function candidates(h, min = 3) {
