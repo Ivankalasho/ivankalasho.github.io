@@ -1,0 +1,194 @@
+// Boot, menus and the frame loop.
+import { VERSION } from './version.js';
+import { CHARS, MAX_PLAYERS, clamp } from './const.js';
+import { Host, cleanName } from './host.js';
+import { Game } from './game.js';
+import { openRoom, joinRoom, CODE_LETTERS, CODE_LEN } from './net.js';
+import { Renderer } from './render.js';
+import { MapView } from './map.js';
+import { Sound } from './audio.js';
+import { Input } from './input.js';
+import { LEVELS } from './levels.js';
+import { Cache, drawItem, drawRing, drawBubble, drawGoldCigar } from './art.js';
+import { drawHero } from './hero.js';
+import { ARENAS, drawArenaPreview } from './kart/arenas.js';
+import { KartGame } from './kart/kgame.js';
+import { drawKartItem, KITEMS } from './kart/items.js';
+
+const $ = (id) => document.getElementById(id), show = (id, v = true) => { $(id).hidden = !v; };
+const store = { get(k, d) { try { return localStorage.getItem('stogie-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('stogie-' + k, v); } catch { /* private mode */ } } };
+const touch = matchMedia('(pointer: coarse)').matches;
+
+const sound = new Sound(), R = new Renderer($('view')), map = new MapView(R), input = new Input($('s-play'));
+let host = null, room = null, link = null, screen = 'title', code = null, solo = false, wake = null, KR = null, kloading = null;
+const me = { name: cleanName(store.get('name', CHARS[+store.get('char', 0)]?.name || 'Rico')), char: +store.get('char', 0) || 0, named: !!store.get('name', '') };
+
+const io = {
+  send: (m) => link && link.send(m), sendFast: (m) => link && link.sendFast(m),
+  sfx: (n, v, a) => sound.play(n, v, a), music: (n) => sound.music(n),
+  buzz: (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch { /* unsupported */ } },
+  phase: onPhase,
+};
+const game = new Game(io), kart = new KartGame(io);
+let heard = 0, beat = 0;
+const onMsg = (m) => { if (!m || typeof m !== 'object') return; heard = performance.now(); if (m.k === 'hi') { if (m.away && screen === 'play') note('The host stepped away. Hang on…'); return; } if (m.k === 'old') { leave(); note('Your games are different versions. Close it on both phones, then open it again.'); return; } if (m.k === 'bye') { if (host) return; leave(); note('The host closed the room.'); return; } if (m.k[0] === 'K') kart.msg(m); else { game.msg(m); if (m.k === 'welcome' || m.k === 'lobby') kart.msg(m); } };
+
+// ---------------------------------------------------------------- screens
+const SCREENS = ['title', 'keys', 'lobby', 'map', 'arena', 'play', 'end'];
+let fresh = false; // a newer version has been downloaded
+function go(s) {
+  if (s === 'title' && fresh) { location.reload(); return; }
+  screen = s; for (const n of SCREENS) show('s-' + n, n === s); document.body.classList.toggle('wide', ['map', 'play', 'arena', 'end', 'lobby'].includes(s) && s !== 'lobby');
+  const kv = s === 'play' && kart.active; $('gl').hidden = $('over').hidden = !kv; $('view').hidden = kv;
+  if (s === 'title') sound.music('title'); if (s === 'map' || s === 'lobby' || s === 'arena') sound.music('map');
+}
+function note(t) { const n = $('note'); n.textContent = t; n.classList.add('on'); clearTimeout(note.t); note.t = setTimeout(() => n.classList.remove('on'), 3200); }
+const busy = (t) => { show('busy', !!t); if (t) $('busy').querySelector('p').textContent = t; };
+
+function onPhase(p, m) {
+  if (p === 'welcome') { busy(null); if (screen !== 'lobby') go('lobby'); renderLobby(); }
+  else if (p === 'full') { busy(null); leave(); note('That room already has 6 players.'); }
+  else if (p === 'lobby') { if (m.phase === 'lobby' && screen !== 'lobby' && screen !== 'keys') { game.active = kart.active = false; game.ended = kart.ended = null; go('lobby'); } if (screen === 'play' && game.active && !kart.active) show('b-bub', game.players.length > 1); renderLobby(); renderArenas(); }
+  else if (p === 'map') { if (m.phase === 'map') { if (screen !== 'map') { kart.active = false; game.ended = kart.ended = null; go('map'); } renderMapBar(); } }
+  else if (p === 'play') { kart.active = false; input.shakeN = 0; labels('Run', 'Jump'); go('play'); show('b-bub', game.players.length > 1); }
+  else if (p === 'end') setTimeout(() => { if (game.ended === m) showEnd(m); }, 700);
+  else if (p === 'arena') { game.active = kart.active = false; game.ended = kart.ended = null; go('arena'); renderArenas(); getKR().catch(() => {}); }
+  else if (p === 'kplay') { game.active = false; labels('Item', 'Hop'); show('b-bub', false); startKartView(); go('play'); }
+  else if (p === 'kend') setTimeout(() => { if (kart.ended === m) showKartEnd(m); }, 2200);
+}
+function labels(b, a) { $('btn-b').firstChild.textContent = b; $('btn-a').firstChild.textContent = a; }
+
+// ---------------------------------------------------------------- starting and leaving
+const loopback = () => { const h = { id: 'me', local: true, onmsg() {}, onclose() {}, send: (m) => onMsg(m), sendFast: (m) => onMsg(m), close() { h.onclose(); } }; return { h, c: { send: (m) => h.onmsg(m), sendFast: (m) => h.onmsg(m), close: () => h.onclose() } }; };
+
+async function startHost(alone) {
+  sound.unlock(); input.askMotion(); keepAwake(); solo = alone; $('netstate').textContent = ''; let r = null;
+  const links = [];
+  if (!alone) {
+    busy('Rolling up a room…');
+    try { r = await openRoom((l) => (host ? host.connect(l) : links.push(l)), (s) => { $('netstate').textContent = s === 'offline' ? 'Reconnecting so more friends can join…' : ''; }); } catch (e) { busy(null); note(navigator.onLine === false ? 'You\'re offline. Connect to the internet to start a room.' : 'Couldn\'t open a room. Check your connection and try again.'); console.warn(e); return; }
+  }
+  room = r; code = r?.code || null; host = new Host(code); game.isHost = kart.isHost = true; const lb = loopback(); link = lb.c; host.connect(lb.h); link.send({ k: 'hello', v: VERSION, uid, name: me.name, char: me.char }); for (const l of links) host.connect(l);
+  if (alone) { host.addBot(); host.addBot(); } busy(null); go('lobby'); renderLobby(true);
+}
+async function startJoin(c) {
+  sound.unlock(); input.askMotion(); keepAwake(); solo = false; busy('Finding room ' + c + '…');
+  try { const l = await joinRoom(c); link = l; code = c; game.isHost = kart.isHost = false; l.onmsg = onMsg; l.onclose = () => { if (link === l) { link = null; busy(null); leave(); askCode(c); note('Lost the connection. Tap Join to hop back in.'); } }; heard = performance.now(); l.send({ k: 'hello', v: VERSION, uid, name: me.name, char: me.char }); sound.play('join'); }
+  catch (e) { busy(null); console.warn(e); note(e.type === 'peer-unavailable' ? `No room called ${c}. Check the code with the host.` : 'Couldn\'t reach that room. Being on the same Wi-Fi helps.'); if (screen !== 'keys') go('title'); }
+}
+// Lets the host recognise this phone when it comes back, so nobody shows up twice.
+const uid = (() => { const id = Math.random().toString(36).slice(2, 12); try { const old = sessionStorage.getItem('sq-uid'); if (old) return old; sessionStorage.setItem('sq-uid', id); } catch { /* private mode */ } return id; })();
+function leave() { const l = link, r = room, H = host; link = host = null; if (H) H.bye(); if (l) l.close(); if (r) setTimeout(() => r.close(), 250); room = host = null; game.active = kart.active = false; game.ended = kart.ended = null; game.pid = -1; game.players = []; closeSheet(); if (KR) KR.clear(); go('title'); }
+async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* not allowed right now */ } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (link) keepAwake(); sound.unlock(); last = 0; heard = performance.now(); } });
+// A hidden page stops drawing, so keep the line open from a timer while someone is off sending the link or answering a text.
+let hidAt = 0; setInterval(() => { if (!document.hidden) { hidAt = 0; return; } if (!link) return; hidAt ||= performance.now(); if (host) host.all({ k: 'hi', away: 1 }); else if (screen !== 'play' || performance.now() - hidAt < 30000) link.send({ k: 'hi' }); }, 1500);
+addEventListener('pagehide', () => { if (host) host.bye(); else if (link) link.close(); });
+function fullscreen() { if (!touch || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return; const d = document.documentElement; try { d.requestFullscreen?.({ navigationUI: 'hide' }).then(() => screen_lock()).catch(() => {}); } catch { /* iPhone Safari has no page fullscreen */ } }
+const screen_lock = () => window.screen.orientation?.lock?.('landscape').catch(() => {});
+
+// ---------------------------------------------------------------- on-screen keys (no phone keyboard, so shaking never pops up "Undo Typing")
+let kp = null;
+function keypad({ title, sub, letters, max, boxes, value = '', ok, done, back }) {
+  kp = { value, max, boxes, done, back, letters }; $('k-title').textContent = title; $('k-sub').textContent = sub; $('k-ok').textContent = ok; const pad = $('k-pad'); pad.textContent = '';
+  for (const ch of letters) { const b = document.createElement('button'); b.textContent = ch === ' ' ? 'Space' : ch; if (ch === ' ') b.className = 'wide'; b.onclick = () => press(ch); pad.append(b); } const d = document.createElement('button'); d.textContent = 'Delete'; d.className = 'wide'; d.onclick = () => press('del'); pad.append(d); drawKeys(); go('keys');
+}
+function press(ch) { if (!kp) return; sound.unlock(); sound.play('tap'); if (ch === 'del') kp.value = kp.value.slice(0, -1); else if (kp.boxes && kp.value.length >= kp.max) kp.value = ch; else if (kp.value.length < kp.max) kp.value += kp.boxes || !kp.value || kp.value.endsWith(' ') ? ch : ch.toLowerCase(); drawKeys(); if (kp.boxes && kp.value.length === kp.max && ch !== 'del') setTimeout(() => $('k-ok').click(), 160); }
+function drawKeys() { const o = $('k-out'); o.textContent = ''; if (kp.boxes) for (let i = 0; i < kp.max; i++) { const b = document.createElement('b'); b.textContent = kp.value[i] || ''; if (!kp.value[i]) b.className = 'empty'; o.append(b); } else { const b = document.createElement('b'); b.className = kp.value ? 'nm' : 'nm empty'; b.textContent = kp.value; o.append(b); } $('k-ok').disabled = kp.boxes ? kp.value.length < kp.max : !kp.value.trim(); }
+addEventListener('keydown', (e) => { if (screen !== 'keys' || !kp) return; if (e.key === 'Backspace') press('del'); else if (e.key === 'Enter') $('k-ok').click(); else if (e.key.length === 1 && kp.letters.includes(e.key.toUpperCase())) press(e.key.toUpperCase()); });
+$('k-ok').onclick = () => { const k = kp; if (k && !$('k-ok').disabled) k.done(k.value.trim()); }; $('k-cancel').onclick = () => kp && kp.back();
+const askCode = (v = '') => keypad({ title: 'Join a room', sub: 'Type the 4 letters on the host\'s phone', letters: CODE_LETTERS, max: CODE_LEN, boxes: true, value: v, ok: 'Join', done: (c) => { fullscreen(); startJoin(c); }, back: () => go('title') });
+
+// ---------------------------------------------------------------- lobby
+const pcache = new Cache(3);
+function portrait(cv, char, o = {}) { const s = 3; cv.width = 40 * s; cv.height = 40 * s; const c = cv.getContext('2d'); c.scale(s, s); pcache.time = 40; drawHero(c, pcache, { x: 20, y: 38, face: 1, char, power: 'big', anim: 'idle', ...o }); }
+function bust(cv, char) { const s = 4; cv.width = 40 * s; cv.height = 30 * s; const c = cv.getContext('2d'); c.scale(s, s); c.translate(18.5, 38); c.scale(1.34, 1.34); bcache.time = 40; drawHero(c, bcache, { x: 0, y: 0, face: 1, char, power: 'big', anim: 'idle' }); } const bcache = new Cache(6);
+let builtChars = false;
+function renderLobby(fresh) {
+  if (!link) return; const bots = game.players.filter((p) => p.bot).length; show('room', !!code); show('soloside', !code); $('code').textContent = code || '';
+  if (code && (fresh || $('qr').dataset.c !== code)) { $('qr').dataset.c = code; const q = window.qrcode(0, 'M'); q.addData(inviteUrl()); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
+  const box = $('chars'); if (!builtChars) { builtChars = true; for (const C of CHARS) { const b = document.createElement('button'); b.className = 'ch'; b.style.setProperty('--c1', C.color); b.style.setProperty('--c2', C.dark); const cv = document.createElement('canvas'), n = document.createElement('b'), s = document.createElement('small'), e = document.createElement('em'); n.textContent = C.name; s.textContent = C.perk; b.append(cv, e, n, s); bust(cv, C.id); b.onclick = () => { sound.unlock(); sound.play('tap'); io.send({ k: 'char', char: C.id }); me.char = C.id; store.set('char', C.id); }; box.append(b); } }
+  [...box.children].forEach((b, i) => { const p = game.players.find((q) => q.char === i), e = b.querySelector('em'); b.classList.toggle('me', !!p && p.pid === game.pid); b.classList.toggle('taken', !!p); e.hidden = !p; if (p) e.textContent = p.bot ? 'Computer' : p.name; });
+  $('b-name').textContent = 'Name: ' + me.name; $('n-bots').textContent = bots; for (const id of ['buddies', 'modes']) show(id, !!host); show('l-wait', !host); $('l-title').textContent = 'Pick your character'; $('count').textContent = `${game.players.length} of ${MAX_PLAYERS} in`; $('b-less').disabled = !bots; $('b-more').disabled = game.players.length >= MAX_PLAYERS;
+}
+const inviteUrl = () => { const u = new URL(location.href); const n = new URL(u.origin + u.pathname); n.searchParams.set('room', code); return n.href; };
+$('b-share').onclick = async () => { const url = inviteUrl(); try { if (navigator.share) await navigator.share({ title: 'Stogie Squad', text: `Join my Stogie Squad room: ${code}`, url }); else { await navigator.clipboard.writeText(url); note('Link copied. Paste it to your friends.'); } } catch (e) { if (e.name !== 'AbortError') note(url); } };
+const askName = (ok, done, back) => keypad({ title: 'What\'s your name?', sub: 'Everyone sees it above your player', letters: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ ', max: 10, value: me.named ? me.name : '', ok, done: (v) => { me.name = cleanName(v); me.named = true; store.set('name', me.name); done(); }, back });
+// Nobody plays as a mystery: the first time on a phone, ask for a name before going on.
+const named = (next) => (me.named ? next() : askName('Next', next, () => go('title')));
+$('b-name').onclick = () => askName('Save', () => { io.send({ k: 'name', name: me.name }); go('lobby'); renderLobby(); }, () => go('lobby'));
+$('b-more').onclick = () => { sound.play('tap'); host?.addBot(); }; $('b-less').onclick = () => { sound.play('tap'); host?.removeBot(); };
+$('b-leave').onclick = () => { sound.play('tap'); leave(); };
+$('m-adv').onclick = () => { sound.unlock(); sound.play('tap'); fullscreen(); host?.openMap(); }; $('m-kart').onclick = () => { sound.unlock(); sound.play('tap'); fullscreen(); host?.openArenas(); };
+
+// ---------------------------------------------------------------- map and arenas
+function renderMapBar() { const m = game.map; if (!m) return; $('map-blurb').textContent = host ? LEVELS[m.sel].blurb : `${LEVELS[m.sel].blurb} The host starts the level.`; for (const id of ['b-go', 'b-prev', 'b-next']) show(id, !!host); $('b-mapback').setAttribute('aria-label', host ? 'Back to the lobby' : 'Leave the room'); $('b-prev').disabled = m.sel === 0; $('b-next').disabled = m.sel >= m.unlocked - 1; for (const id of ['b-prev', 'b-next']) $(id).style.opacity = $(id).disabled ? 0.35 : 1; }
+$('b-prev').onclick = () => { sound.play('tap'); host?.select(host.sel - 1); }; $('b-next').onclick = () => { sound.play('tap'); host?.select(host.sel + 1); }; $('b-go').onclick = () => { sound.unlock(); sound.play('item'); fullscreen(); host?.play(); }; $('b-mapback').onclick = $('b-arback').onclick = $('b-elobby').onclick = () => { sound.play('tap'); if (host) host.openLobby(); else leave(); };
+$('view').addEventListener('pointerdown', (e) => { sound.unlock(); if (screen !== 'map' || !host) return; const k = R.vw / innerWidth, i = map.hit(e.clientX * k, e.clientY * k); if (i < 0) return; if (i >= game.map.unlocked) { sound.play('bump'); note('Clear the stop before it to unlock this one.'); } else if (i !== host.sel) { sound.play('tap'); host.select(i); } });
+let builtAr = false;
+function renderArenas() { if (screen !== 'arena') return; if (!builtAr) { builtAr = true; ARENAS.forEach((a, i) => { const b = document.createElement('button'); b.className = 'ar'; const cv = document.createElement('canvas'), n = document.createElement('b'), s = document.createElement('small'); n.textContent = a.name; s.textContent = a.blurb; b.append(cv, n, s); drawArenaPreview(cv, a); b.onclick = () => { if (!host) return; sound.unlock(); sound.play('item'); host.playKart(i); }; $('arenas').append(b); }); } show('ar-wait', !host); $('b-arback').setAttribute('aria-label', host ? 'Back to the lobby' : 'Leave the room'); }
+
+// ---------------------------------------------------------------- karts (3D code loads only when somebody picks it)
+const getKR = () => (kloading ||= import('./kart/krender.js').then(({ KartRenderer }) => (KR = new KartRenderer($('gl'), $('over')))));
+function startKartView() { if (KR) { KR.load(kart); return; } busy('Warming up the karts…'); getKR().then(() => { KR.load(kart); busy(null); }).catch((e) => { kloading = null; console.error(e); busy(null); note('This phone couldn\'t start 3D graphics, so karts won\'t work here. Adventure will.'); }); }
+
+// ---------------------------------------------------------------- results
+function podium(rows, fmt) { const P = $('podium'); P.textContent = ''; P.style.setProperty('--n', rows.length); rows.forEach((r, i) => { const C = CHARS[r.char], d = document.createElement('div'), cv = document.createElement('canvas'), n = document.createElement('b'), s = document.createElement('strong'), t = document.createElement('small'); d.className = 'pod'; d.style.setProperty('--c1', C.color); d.style.setProperty('--c2', C.dark); portrait(cv, r.char, { anim: i ? 'idle' : 'cheer', animT: 10, power: ['smoke', 'big', 'small'][Math.min(i, 2)] }); n.textContent = `${i + 1}. ${r.name}`; [s.textContent, t.textContent] = fmt(r); d.append(cv, n, s, t); P.append(d); }); show('b-cont', !!host); $('b-elobby').textContent = host ? 'Lobby' : 'Leave'; show('e-wait', !host); }
+function showEnd(m) {
+  sound.music(null); sound.play('win'); $('e-title').textContent = m.won ? 'El Cenizo is beaten! The island is yours!' : `${LEVELS[m.lvl].name} cleared!`; const g = m.gold.filter(Boolean).length, top = (k) => m.res.reduce((a, b) => (b[k] > a[k] ? b : a)), hero = top('rescues'), pop = top('bubbles');
+  $('e-sub').textContent = [`Golden Cigars: ${g} of ${m.gold.length}.`, hero.rescues ? `${hero.name} popped the most bubbles (${hero.rescues}).` : '', pop.bubbles > 1 ? `${pop.name} spent the most time floating.` : ''].filter(Boolean).join(' '); podium(m.res, (r) => [r.score.toLocaleString(), `${r.coins} coins, ${r.kills} bugs, ${r.rescues} saves`]); $('b-cont').textContent = 'Back to the map'; $('b-cont').onclick = () => { sound.play('tap'); host?.openMap(); }; go('end');
+}
+function showKartEnd(m) { sound.music(null); sound.play('win'); $('e-title').textContent = `${m.res[0].name} wins the battle!`; $('e-sub').textContent = m.time ? 'Time ran out, so the most balloons wins.' : 'Last kart floating.'; podium(m.res, (r) => [`${r.pops} ${r.pops === 1 ? 'pop' : 'pops'}`, `${r.left} left, ${r.wins} ${r.wins === 1 ? 'win' : 'wins'} tonight`]); $('b-cont').textContent = 'Battle again'; $('b-cont').onclick = () => { sound.play('tap'); host?.openArenas(); }; go('end'); }
+
+// ---------------------------------------------------------------- sheets
+function sheet(build) { const b = $('sh-body'); b.textContent = ''; build(b); show('sheet'); b.scrollTop = 0; } function closeSheet() { show('sheet', false); } $('sh-x').onclick = () => { sound.play('tap'); closeSheet(); }; $('sheet').onclick = (e) => { if (e.target === $('sheet')) closeSheet(); };
+const el = (tag, txt, cls) => { const e = document.createElement(tag); if (txt) e.textContent = txt; if (cls) e.className = cls; return e; };
+const btn = (txt, cls, fn) => { const b = el('button', txt, 'btn small ' + cls); b.onclick = () => { sound.unlock(); sound.play('tap'); fn(b); }; return b; };
+let installEv = null; addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; });
+$('b-install').onclick = async () => { sound.unlock(); sound.play('tap'); if (installEv) { installEv.prompt(); const r = await installEv.userChoice; if (r.outcome === 'accepted') installEv = null; return; }
+  sheet((b) => { b.append(el('h2', 'Put it on your phone')); if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) { b.append(el('p', 'You\'re already running the app. Nice.')); return; } const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); const list = (t, steps) => { b.append(el('h3', t)); const o = el('ol'); steps.forEach((s) => o.append(el('li', s))); b.append(o); }; const I = ['iPhone or iPad', ['Open this page in Safari.', 'Tap the Share button (the square with an arrow).', 'Scroll down and tap Add to Home Screen, then Add.', 'Open Stogie Squad from your home screen. It fills the whole screen.']], A = ['Android', ['Open this page in Chrome.', 'Tap the three dots, then Install app or Add to Home screen.', 'Open Stogie Squad from your home screen.']]; for (const s of ios ? [I, A] : [A, I]) list(...s); b.append(el('p', 'Everyone does this once on their own phone. After that, it opens like any other app.')); }); };
+$('b-how').onclick = () => { sound.unlock(); sound.play('tap'); howTo(); };
+function howTo() {
+  sheet((b) => {
+    const grid = (items) => { const g = el('div', '', 'pw'); for (const [draw, name, text] of items) { const d = el('div'), cv = document.createElement('canvas'); cv.width = cv.height = 132; const c = cv.getContext('2d'); c.scale(5, 5); c.translate(13.2, 21); draw(c); const t = el('span'); t.append(el('b', name), document.createTextNode(text)); d.append(cv, t); g.append(d); } return g; }; const A = new Cache(5), it = (k) => (c) => drawItem(c, A, k, 0, 0, 10);
+    b.append(el('h2', 'How to play'), el('h3', 'Adventure'), el('p', 'Everyone runs through the island together. Slide your left thumb to move. Push further to run. Tap Jump, or hold it to go higher. Pull down in the air to slam the ground. Jump off walls, off enemies and off each other\'s heads.'), el('p', 'Get hit while small and you float off in a bubble. Shake your phone to float toward a friend, and they pop you free by touching you. If everybody is in a bubble at once, the squad loses a life.'));
+    b.append(grid([[it(0), 'Match', 'Lights you up, so you can take a hit'], [it(1), 'Smoke Rings', 'Shoot rings that beat bugs, grab coins and pop friends\' bubbles'], [it(2), 'Torch Jet', 'Hold Jump in the air to fly'], [it(3), 'Gold Band', 'Nothing can hurt you for 10 seconds'], [it(5), 'Double Corona', 'Turn giant and smash through everything'], [it(4), 'Golden Leaf', 'One more life for the squad'], [(c) => { c.translate(0, -8); c.scale(0.7, 0.7); drawGoldCigar(c, A, 0, 0, 0); }, 'Golden Cigars', 'Three are hidden in every level'], [(c) => { drawHero(c, A, { x: 0, y: -2, face: 1, char: 1, anim: 'bubble', power: 'small' }); drawBubble(c, 0, -8, 0, 0, '#2f7de8'); }, 'Bubble', 'Shake to move. The circle button puts you in one if you need a lift']]));
+    b.append(el('h3', 'Balloon Battle'), el('p', 'Every kart starts with 4 balloons. Your kart drives itself forward, and you steer with your left thumb. Pull down to brake and reverse. Tap Hop to jump. Hold it while turning to drift, then let go for a boost. Drive through cigar boxes for power-ups and tap Item to use them. Lose all 4 balloons and you come back as a smoke ghost who can still cause trouble. Last one floating wins. Shake your phone to recover faster when you spin out.'));
+    b.append(grid(KITEMS.map((k, i) => [(c) => drawKartItem(c, i, 0, -9, 1), k.name, k.text])));
+  });
+}
+const soundRows = (b) => { const r = el('div', '', 'row'), lab = (n, v) => `${n}: ${v ? 'on' : 'off'}`; r.append(btn(lab('Sound effects', sound.on), 'ghost', (x) => { sound.setSfx(!sound.on); x.textContent = lab('Sound effects', sound.on); }), btn(lab('Music', sound.musicOn), 'ghost', (x) => { sound.setMusic(!sound.musicOn); x.textContent = lab('Music', sound.musicOn); })); b.append(r); };
+$('b-snd').onclick = () => { sound.unlock(); sound.play('tap'); sheet((b) => { b.append(el('h2', 'Sound')); soundRows(b); }); };
+$('b-pause').onclick = () => { sound.play('tap'); sheet((b) => { b.append(el('h2', 'Menu')); const r = el('div', '', 'row'); r.append(btn('Keep playing', '', closeSheet), btn('How to play', 'ghost', howTo)); if (host) r.append(btn(kart.active ? 'Pick another arena' : 'Back to the map', 'ghost', () => { closeSheet(); if (kart.active) host.openArenas(); else host.quit(); })); r.append(btn('Leave the room', 'ghost', leave)); b.append(r); if (kart.active && input.motionOk) { const t = el('div', '', 'row'), lab = () => `Tilt to steer: ${input.tiltOn ? 'on' : 'off'}`; t.append(btn(lab(), 'ghost', (x) => { input.tiltOn = !input.tiltOn; store.set('tilt', input.tiltOn ? 1 : 0); x.textContent = lab(); })); b.append(t); } soundRows(b); if (!solo) b.append(el('p', 'The game keeps going for everyone else while this is open.')); }); };
+$('b-bub').addEventListener('pointerdown', (e) => { e.preventDefault(); input.bubbleTap = true; });
+$('b-host').onclick = () => { sound.unlock(); fullscreen(); named(() => startHost(false)); }; $('b-solo').onclick = () => { sound.unlock(); fullscreen(); named(() => startHost(true)); }; $('b-join').onclick = () => { sound.unlock(); sound.play('tap'); input.askMotion(); named(() => askCode()); };
+input.tiltOn = store.get('tilt', '0') === '1';
+
+// ---------------------------------------------------------------- frame loop
+let last = 0, acc = 0;
+function frame(now) {
+  requestAnimationFrame(frame); if (!last) last = now; acc += clamp(now - last, 0, 120); last = now; let n = 0;
+  while (acc >= 1000 / 60 && n++ < 6) { acc -= 1000 / 60; tick(); } if (n >= 6) acc = 0;
+  try { draw(); } catch (e) { if (!frame.err) { frame.err = 1; console.error(e); } }
+}
+function tick() {
+  if (link && !host && ++beat % 90 === 0) { link.send({ k: 'hi' }); const q = performance.now() - heard; if (q > 15000) { link.close(); return; } if (q > 3500) note('Waiting for the host\'s phone…'); }
+  if (host) host.tick(); const inp = input.read(), menu = !$('sheet').hidden; if (menu) Object.assign(inp, { left: false, right: false, down: false, a: false, b: false, run: false, steer: 0 }); game.motionOk = input.motionOk; kart.motionOk = input.motionOk;
+  if (game.active) { game.step(inp); if (game.time % 12 === 0) { const p = game.me.power; if (labels.p !== p) { labels.p = p; $('btn-b').firstChild.textContent = p === 'smoke' ? 'Puff' : 'Run'; } } } else labels.p = null;
+  if (kart.active) kart.step(inp, menu);
+}
+function draw() {
+  if (kart.active && screen === 'play') { if (KR) KR.draw(kart); return; }
+  if (screen === 'map' && game.map) map.draw(game.map, game.players, game.pid);
+  else if (game.active && (screen === 'play' || screen === 'end')) R.draw(game);
+  else R.title(game.players.length ? game.players.map((p) => p.char) : [0, 1, 2, 3, 4, 5]);
+}
+const resize = () => { R.resize(); if (KR) KR.resize(); }; addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 250)); document.addEventListener('gesturestart', (e) => e.preventDefault()); document.addEventListener('contextmenu', (e) => e.preventDefault()); document.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
+document.addEventListener('touchmove', (e) => { if (!e.target.closest('#sh-body, .end, .lobby, #s-arena')) e.preventDefault(); }, { passive: false });
+document.fonts?.ready.then(() => { R.chunks = null; });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
+  const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; fresh = true; if (screen === 'title') location.reload(); }); navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+requestAnimationFrame(frame); go('title');
+const invited = (new URLSearchParams(location.search).get('room') || '').toUpperCase(); if (invited.length === CODE_LEN && [...invited].every((c) => CODE_LETTERS.includes(c))) { history.replaceState(null, '', location.pathname + (new URLSearchParams(location.search).get('net') || new URLSearchParams(location.search).get('ph') ? location.search.replace(/room=[^&]*&?/, '') : '')); named(() => askCode(invited)); }
+window.__sq = { get host() { return host; }, game, kart, input, get KR() { return KR; }, R, get screen() { return screen; } };

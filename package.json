@@ -1,0 +1,11 @@
+{
+  "name": "stogie-squad",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check-levels": "for i in 1 2 3 4 5 6; do node tools/solve.mjs $i & done; wait",
+    "test": "node tools/regress.mjs && node tools/sim.mjs && node tools/kartsim.mjs",
+    "stamp": "node tools/stamp.mjs",
+    "start": "python3 -m http.server 8080"
+  }
+}

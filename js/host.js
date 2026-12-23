@@ -1,0 +1,188 @@
+// The session owner. Keeps the room, the map progress and the running world, and tells everyone what happened.
+import { VERSION } from './version.js';
+import { MAX_PLAYERS, CHARS, clamp } from './const.js';
+import { LEVELS } from './levels.js';
+import { World } from './world.js';
+import { Bot } from './bot.js';
+import { packPlayer, unpackPlayer } from './wire.js';
+import { KartMatch } from './kart/kworld.js';
+import { ARENAS } from './kart/arenas.js';
+
+const SAVE = 'stogie-squad-progress';
+const newStats = () => ({ score: 0, coins: 0, kills: 0, rescues: 0, bubbles: 0, order: 0, height: -1 });
+
+export class Host {
+  constructor(code = null) { this.past = new Map();
+    this.code = code;
+    this.slots = new Map();
+    this.phase = 'lobby'; this.sel = 0; this.run = 0; this.frame = 0; this.fxq = [];
+    this.lives = 5; this.coins = 0;
+    this.progress = { unlocked: 1, gold: {}, best: {} };
+    try { Object.assign(this.progress, JSON.parse(localStorage.getItem(SAVE)) || {}); } catch { /* fresh start */ }
+    this.sel = clamp(this.progress.unlocked - 1, 0, LEVELS.length - 1);
+  }
+  persist() { try { localStorage.setItem(SAVE, JSON.stringify(this.progress)); } catch { /* private mode */ } }
+
+  // ------------------------------------------------------------ people
+  freePid() { for (let i = 0; i < MAX_PLAYERS; i++) if (!this.slots.has(i)) return i; return -1; }
+  freeChar(want) { const used = new Set([...this.slots.values()].map((s) => s.char)); if (want >= 0 && want < CHARS.length && !used.has(want)) return want; return CHARS.findIndex((c) => !used.has(c.id)); }
+
+  connect(link) {
+    let slot = null;
+    link.onmsg = (m) => {
+      if (!m || typeof m !== 'object') return;
+      if (m.k === 'hello' && !slot) {
+        if (m.v && m.v !== VERSION) { link.send({ k: 'old' }); setTimeout(() => link.close(), 400); return; }
+        const uid = typeof m.uid === 'string' ? m.uid.slice(0, 20) : '', old = uid && [...this.slots.values()].find((s) => s.uid === uid && s.link && !s.link.local);
+        let pid;
+        if (old) { // same phone, new connection: step back into the same place, score and balloons included
+          const dead = old.link; dead.onmsg = dead.onclose = () => {}; dead.close(); slot = old; pid = old.pid; old.link = link; old.name = cleanName(m.name); old.seen = this.clock || 0;
+        } else {
+          pid = this.freePid();
+          if (pid < 0) { const b = [...this.slots.values()].find((s) => s.bot); if (b) { this.drop(b.pid, true); pid = this.freePid(); } }
+          if (pid < 0) { link.send({ k: 'full' }); setTimeout(() => link.close(), 400); return; }
+          slot = this.addSlot({ pid, name: cleanName(m.name), char: this.freeChar(m.char | 0), link, uid });
+          const was = uid && this.phase === 'play' && this.past.get(uid); if (was) slot.stats = was;
+        }
+        link.send({ k: 'welcome', pid, code: this.code });
+        this.sendLobby(); this.sendMap(link);
+        if (this.phase === 'play') this.sendStart(slot, true);
+        else if (this.phase === 'arena') link.send({ k: 'Ka' });
+        else if (this.phase === 'kart') { this.km.enter(slot, slot.pid, true); this.km.check(); }
+        return;
+      }
+      if (slot) this.onClient(slot, m);
+    };
+    link.onclose = () => { if (slot && this.slots.get(slot.pid) === slot) this.drop(slot.pid); };
+  }
+  addSlot(o) { const s = { bot: null, stats: newStats(), done: false, ps: null, seen: this.clock || 0, ...o }; this.slots.set(s.pid, s); return s; }
+  drop(pid, quiet) { const s = this.slots.get(pid); if (s?.uid) this.past.set(s.uid, s.stats); this.slots.delete(pid); if (this.km) this.km.drop(pid, s?.uid, quiet); this.sendLobby(); }
+  get busy() { return this.phase === 'play' || this.phase === 'kart'; }
+
+  addBot() {
+    const pid = this.freePid(); if (pid < 0 || this.busy) return;
+    const char = this.freeChar(-1);
+    this.addSlot({ pid, name: CHARS[char].name, char, link: null, bot: new Bot(pid, char) });
+    this.sendLobby();
+  }
+  removeBot() { const b = [...this.slots.values()].reverse().find((s) => s.bot); if (b && !this.busy) this.drop(b.pid); }
+
+  onClient(s, m) {
+    s.seen = this.clock || 0;
+    if (m.k === 'Kp' || m.k === 'Ke') { if (this.km) this.km.client(s, m); return; }
+    if (m.k === 'p' && m.run === this.run && this.phase === 'play') { const u = unpackPlayer(m.s); if (u) { u.pid = s.pid; m.s[0] = s.pid; if (!(m.q < s.q)) { s.q = m.q; s.ps = u; s.raw = m.s; } } }
+    else if (m.k === 'e' && m.run === this.run && this.phase === 'play' && Array.isArray(m.e)) { for (const ev of m.e.slice(0, 40)) if (Array.isArray(ev)) this.world.event(s.pid, ev); }
+    else if (m.k === 'char' && !this.busy) { const c = m.char | 0; if (![...this.slots.values()].some((o) => o !== s && o.char === c && !o.bot) && c >= 0 && c < CHARS.length) { const b = [...this.slots.values()].find((o) => o.bot && o.char === c); const old = s.char; s.char = c; if (b) { b.char = old; b.name = CHARS[old].name; b.bot.p.char = old; } this.sendLobby(); } }
+    else if (m.k === 'name') { s.name = cleanName(m.name); this.sendLobby(); }
+  }
+
+  bye() { for (const s of this.slots.values()) if (s.link && !s.link.local) s.link.send({ k: 'bye' }); }
+  all(m) { for (const s of this.slots.values()) if (s.link) s.link.send(m); }
+  allFast(m) { for (const s of this.slots.values()) if (s.link) s.link.sendFast(m); }
+  sendLobby() { this.all({ k: 'lobby', phase: this.phase, code: this.code, ps: [...this.slots.values()].map((s) => ({ pid: s.pid, name: s.name, char: s.char, bot: !!s.bot })) }); }
+  mapMsg() { return { k: 'map', phase: this.phase, sel: this.sel, unlocked: this.progress.unlocked, gold: this.progress.gold, lives: this.lives, coins: this.coins }; }
+  sendMap(link) { if (link) link.send(this.mapMsg()); else this.all(this.mapMsg()); }
+
+  // ------------------------------------------------------------ flow
+  openArenas() { this.world = null; this.km = null; this.phase = 'arena'; this.sendLobby(); this.all({ k: 'Ka' }); }
+  playKart(i) { if (this.phase !== 'arena' || !ARENAS[i]) return; while (this.slots.size < 2) this.addBot(); this.phase = 'kart'; this.km = new KartMatch(this, i); }
+  openMap() { this.world = null; this.km = null; this.phase = 'map'; this.sendLobby(); this.sendMap(); }
+  openLobby() { this.world = null; this.km = null; this.phase = 'lobby'; this.sendLobby(); this.sendMap(); }
+  select(i) { if (this.phase !== 'map') return; const n = clamp(i, 0, Math.min(this.progress.unlocked, LEVELS.length) - 1); if (n !== this.sel) { this.sel = n; this.sendMap(); } }
+  play() {
+    this.phase = 'play'; this.past.clear(); for (const s of this.slots.values()) s.stats = newStats();
+    this.begin(false, null);
+  }
+  begin(cp, gold) {
+    this.run++; this.order = 0; this.last = -1; this.endIn = -1; this.wipeT = 0; this.restartIn = -1; this.fxq = [];
+    this.world = new World(LEVELS[this.sel], this.session(), { cp, gold });
+    for (const s of this.slots.values()) { s.done = false; this.sendStart(s, false); }
+  }
+  sendStart(s, late) {
+    const W = this.world, [x, y] = W.spawnPoint(s.pid);
+    let sx = x, sy = y;
+    if (late) { const o = [...this.slots.values()].find((q) => q !== s && q.ps && q.ps.state === 'play'); if (o) { sx = o.ps.x - 40; sy = 60; } }
+    s.ps = { pid: s.pid, x: sx, y: sy, vx: 0, vy: 0, face: 1, state: 'play', power: 'small', anim: 'idle', star: 0, mega: 0, inv: 0, rings: [] }; s.raw = null; s.q = -1;
+    if (s.bot) { s.bot.p.char = s.char; s.bot.reset(sx, sy); return; }
+    s.link.send({ k: 'start', run: this.run, lvl: this.sel, x: sx, y: sy, late, cp: W.cp, gold: [...W.gold], t: W.t, d: [...W.diffs], lives: this.lives, coins: this.coins });
+  }
+  quit() { if (this.phase === 'play') { if (this.lives <= 0) { this.lives = 5; this.coins = 0; } this.phase = 'map'; this.world = null; this.sendLobby(); this.sendMap(); } }
+
+  session() {
+    const st = (pid) => this.slots.get(pid)?.stats;
+    return {
+      nPlayers: () => this.slots.size,
+      power: (pid) => this.slots.get(pid)?.ps?.power || 'small',
+      pos: (pid) => this.slots.get(pid)?.ps,
+      addCoin: (pid) => { const s = st(pid); if (s) { s.coins++; s.score += 100; } if (++this.coins >= 100) { this.coins -= 100; this.lives++; this.fxq.push(['1up']); } },
+      stat: (pid, k, n) => { const s = st(pid); if (s) s[k] += n; },
+      score: (pid, n) => { const s = st(pid); if (s) s.score += n; },
+      life: (n) => { this.lives += n; this.fxq.push(['1up']); },
+      fx: (f) => { this.fxq.push(f); if (f[0] === 'g') { const s = this.slots.get(f[1]); if (s?.bot) s.bot.p.grant(f[2], { L: this.world.L, sfx() {} }); } },
+      onGoal: (pid, h) => {
+        const s = this.slots.get(pid); if (!s || s.done) return;
+        s.done = true; s.stats.order = ++this.order; s.stats.height = h;
+        s.stats.score += h * 200 + Math.max(0, 6 - this.order) * 300;
+        this.fxq.push(['goal', pid, h]);
+        if (this.last < 0) this.last = 20 * 60;
+      },
+    };
+  }
+
+  // Keep every line warm, and let go of phones that have gone quiet (locked, closed, out of range). They can hop back in with the code.
+  pulse() { this.all({ k: 'hi' }); for (const s of [...this.slots.values()]) if (s.link && !s.link.local && this.clock - s.seen > 10000) s.link.close(); }
+
+  // Called 60 times a second on the host phone.
+  tick() {
+    this.frame++;
+    const now = performance.now(); this.clock = (this.clock || 0) + Math.min(1000, now - (this.lastNow || now)); this.lastNow = now;
+    if (this.frame % 90 === 0) this.pulse();
+    if (this.km) { this.km.tick(); return; }
+    if (this.phase !== 'play' || !this.world) return;
+    const W = this.world, slots = [...this.slots.values()];
+    if (this.restartIn >= 0) {
+      if (--this.restartIn < 0) { if (this.lives <= 0) { this.lives = 5; this.coins = 0; this.phase = 'map'; this.world = null; this.sendLobby(); this.sendMap(); } else this.begin(W.cp, W.gold); }
+      return;
+    }
+    const states = slots.map((s) => s.ps).filter(Boolean);
+    W.step(states);
+    const humans = slots.filter((s) => !s.bot && s.ps).map((s) => s.ps);
+    for (const s of slots) if (s.bot) {
+      const p = s.bot.p;
+      const env = { L: W.L, t: W.t, enemies: W.enemies, items: W.items.map((i) => ({ ...i, st: i.st })), others: states.filter((o) => o.pid !== s.pid), goldTaken: W.gold, emit: (...ev) => W.event(s.pid, ev), sfx() {}, fx() {} };
+      p.step(s.bot.input(env, humans), env);
+      s.raw = packPlayer(p); s.ps = unpackPlayer(s.raw); s.ps.rings = p.rings;
+    }
+    // Level over?
+    if (this.last >= 0) {
+      if (this.last > 0) this.last--;
+      const left = slots.filter((s) => !s.done);
+      if ((!left.length || left.every((s) => s.ps?.state === 'bubble' || s.bot)) && this.endIn < 0) this.endIn = left.length ? 170 : 130;
+      if (this.last === 0 && this.endIn < 0) this.endIn = 30;
+      if (this.endIn > 0 && --this.endIn === 0) return this.finish();
+    } else if (slots.length && slots.every((s) => s.ps?.state === 'bubble')) {
+      if (++this.wipeT > 45) { this.lives--; this.flush(); this.all({ k: 'wipe', run: this.run, lives: this.lives }); this.restartIn = this.lives <= 0 ? 260 : 150; return; }
+    } else this.wipeT = 0;
+    this.flush();
+    if (this.frame % 3 === 0) {
+      this.allFast({ k: 's', run: this.run, t: W.t, p: slots.map((s) => s.raw).filter(Boolean), e: W.snapEnemies(), i: W.snapItems(), h: [this.lives, this.coins, this.last > 0 ? Math.ceil(this.last / 60) : -1], sc: slots.map((s) => [s.pid, s.stats.score]) });
+    }
+  }
+  flush() { if (this.fxq.length) { this.all({ k: 'fx', run: this.run, f: this.fxq }); this.fxq = []; } }
+
+  finish() {
+    const W = this.world, i = this.sel, P = this.progress;
+    const g = P.gold[i] || [0, 0, 0]; P.gold[i] = W.gold.map((v, k) => v || g[k] || 0);
+    const first = P.unlocked === i + 1;
+    P.unlocked = Math.min(LEVELS.length, Math.max(P.unlocked, i + 2));
+    const won = i === LEVELS.length - 1;
+    this.persist();
+    const res = [...this.slots.values()].map((s) => ({ pid: s.pid, name: s.name, char: s.char, bot: !!s.bot, done: s.done, ...s.stats })).sort((a, b) => b.score - a.score);
+    this.flush();
+    this.all({ k: 'end', lvl: i, res, gold: W.gold, won, first });
+    this.phase = 'results'; this.world = null;
+    if (first && !won) this.sel = i + 1;
+  }
+}
+
+export function cleanName(n) { return String(n ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').trim().slice(0, 10) || 'Player'; }
