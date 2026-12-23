@@ -10,6 +10,7 @@ import { Bot } from './bot.js';
 import { packPlayer, unpackPlayer } from './wire.js';
 import { KartMatch } from './kart/kworld.js';
 import { ARENAS } from './kart/arenas.js';
+import { CardMatch } from './cards/cworld.js';
 
 const SAVE = 'stogie-squad-progress';
 const newStats = () => ({ score: 0, coins: 0, kills: 0, rescues: 0, bubbles: 0, order: 0, height: -1 });
@@ -52,6 +53,7 @@ export class Host {
         if (this.phase === 'play') this.sendStart(slot, true);
         else if (this.phase === 'arena') link.send({ k: 'Ka' });
         else if (this.phase === 'kart') { this.km.enter(slot, slot.pid, true); this.km.check(); }
+        else if (this.phase === 'cards') this.cm.enter(slot);
         return;
       }
       if (slot) this.onClient(slot, m);
@@ -59,8 +61,8 @@ export class Host {
     link.onclose = () => { if (slot && this.slots.get(slot.pid) === slot) this.drop(slot.pid); };
   }
   addSlot(o) { const s = { bot: null, stats: newStats(), done: false, left: 0, wins: 0, ps: null, seen: this.clock || 0, ...o }; this.slots.set(s.pid, s); return s; }
-  drop(pid, quiet) { const s = this.slots.get(pid); if (s?.uid) this.past.set(s.uid, { stats: s.stats, left: s.left, wins: s.wins }); this.slots.delete(pid); if (this.km) this.km.drop(pid, s?.uid, quiet); this.sendLobby(); }
-  get busy() { return this.phase === 'play' || this.phase === 'kart'; }
+  drop(pid, quiet) { const s = this.slots.get(pid); if (s?.uid) this.past.set(s.uid, { stats: s.stats, left: s.left, wins: s.wins }); this.slots.delete(pid); if (this.km) this.km.drop(pid, s?.uid, quiet); if (this.cm) this.cm.drop(pid); this.sendLobby(); }
+  get busy() { return this.phase === 'play' || this.phase === 'kart' || this.phase === 'cards'; }
 
   addBot() {
     const pid = this.freePid(); if (pid < 0 || this.busy) return;
@@ -72,6 +74,7 @@ export class Host {
 
   onClient(s, m) {
     s.seen = this.clock || 0;
+    if (m.k === 'Ca') { if (this.cm) this.cm.client(s, m); return; }
     if (m.k === 'Kp' || m.k === 'Ke') { if (this.km) this.km.client(s, m); return; }
     if (m.k === 'p' && m.run === this.run && this.phase === 'play') { const u = unpackPlayer(m.s, this.sea && unpack2); if (u) { u.pid = s.pid; m.s[0] = s.pid; if (!(m.q < s.q)) { s.q = m.q; s.ps = u; s.raw = m.s; if (this.rules.elim) s.left = u.left; } } }
     else if (m.k === 'e' && m.run === this.run && this.phase === 'play' && Array.isArray(m.e)) { for (const ev of m.e.slice(0, 40)) if (Array.isArray(ev)) this.world.event(s.pid, ev); }
@@ -87,10 +90,12 @@ export class Host {
   sendMap(link) { if (link) link.send(this.mapMsg()); else this.all(this.mapMsg()); }
 
   // ------------------------------------------------------------ flow
-  openArenas() { this.world = null; this.km = null; this.phase = 'arena'; this.sendLobby(); this.all({ k: 'Ka' }); }
+  // o: { rounds, open, beat }. Con Con needs at least two at the table.
+  playCards(o) { if (this.busy) return; if (this.slots.size < 2) while (this.slots.size < 4) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new CardMatch(this, o); }
+  openArenas() { this.world = null; this.km = null; this.cm = null; this.phase = 'arena'; this.sendLobby(); this.all({ k: 'Ka' }); }
   playKart(i) { if (this.phase !== 'arena' || !ARENAS[i]) return; while (this.slots.size < 2) this.addBot(); this.phase = 'kart'; this.km = new KartMatch(this, i); }
-  openMap() { this.world = null; this.km = null; this.phase = 'map'; this.sendLobby(); this.sendMap(); }
-  openLobby() { this.world = null; this.km = null; this.phase = 'lobby'; this.sendLobby(); this.sendMap(); }
+  openMap() { this.world = null; this.km = null; this.cm = null; this.phase = 'map'; this.sendLobby(); this.sendMap(); }
+  openLobby() { this.world = null; this.km = null; this.cm = null; this.phase = 'lobby'; this.sendLobby(); this.sendMap(); }
   select(i) { if (this.phase !== 'map') return; const n = i; if (n !== this.sel && canPlay(n, this.progress.unlocked)) { this.sel = n; this.sendMap(); } }
   get sea() { return this.sel === OCEAN; }
   // rules: { elim, left }. In elimination everybody has their own bubbles and the last one floating wins.
@@ -144,7 +149,7 @@ export class Host {
     this.frame++;
     const now = performance.now(); this.clock = (this.clock || 0) + Math.min(1000, now - (this.lastNow || now)); this.lastNow = now;
     if (this.frame % 90 === 0) this.pulse();
-    if (this.km) { this.km.tick(); return; }
+    if (this.km) { this.km.tick(); return; } if (this.cm) { this.cm.tick(); return; }
     if (this.phase !== 'play' || !this.world) return;
     const W = this.world, slots = [...this.slots.values()];
     if (this.restartIn >= 0) {

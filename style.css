@@ -101,3 +101,9 @@ h1, h2, p { margin: 0; } h2 { font: 400 26px/1.05 var(--disp); color: var(--gold
 @media (max-height: 300px) and (orientation: landscape) { .keys p { display: none; } .ttl h2 { display: none; } #perk { font-size: 15px; white-space: normal; } #b-name { max-width: 118px; } .ch { min-height: 56px; } .lobby { overflow: hidden; } .lobbybar { min-height: 44px; } .modes .btn { font-size: 14px; padding: 8px 8px 7px; }
   .opt { padding: 6px 10px; gap: 2px; } .opt b { font-size: 16px; } .opt span { font-size: 14px; } .bubrow { margin-top: 7px; } .bubrow:not([hidden]) + .gobar { margin-top: -38px; } .bubrow:not([hidden]) + .gobar .say, .bubrow .dots { visibility: hidden; } #sh-body h2 { font-size: 17px; } }
 @media (orientation: portrait) { #chars { grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 98px; gap: 6px; } .ch b { font-size: 13px; } .modes { flex-wrap: nowrap; gap: 8px; } .modes .btn { font-size: 14px; padding: 10px 8px 9px; } .room { padding-block: 8px; } }
+
+/* Four games in the lobby: equal buttons that may take two lines, so they fit every phone */
+#modes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; } #modes[hidden] { display: none; } #modes .btn { white-space: normal; padding-inline: 4px; line-height: 1.02; font-size: clamp(14px, 2.1vw, 19px); min-height: 46px; display: flex; align-items: center; justify-content: center; text-align: center; }
+@media (orientation: portrait) { #modes { grid-template-columns: repeat(2, minmax(0, 1fr)); } #modes .btn { font-size: 18px; } }
+.rules { margin: 0 0 8px; padding-left: 22px; } .rules li { margin-bottom: 6px; font-size: 18px; line-height: 1.25; }
+@media (max-height: 300px) and (orientation: landscape) { #modes .btn { min-height: 36px; font-size: 13px; padding-block: 4px; line-height: 1; } .lobbybar { min-height: 0; } .ch { min-height: 50px; } }
