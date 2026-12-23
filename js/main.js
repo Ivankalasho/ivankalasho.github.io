@@ -237,6 +237,6 @@ document.fonts?.ready.then(() => { R.chunks = null; });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
   const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; fresh = true; if (screen === 'title') location.reload(); }); navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-requestAnimationFrame(frame); go('title');
+requestAnimationFrame(frame); go('title'); try { sessionStorage.removeItem('retry'); } catch { /* private mode */ }
 const invited = (new URLSearchParams(location.search).get('room') || '').toUpperCase(); if (invited.length === CODE_LEN && [...invited].every((c) => CODE_LETTERS.includes(c))) { history.replaceState(null, '', location.pathname + (new URLSearchParams(location.search).get('net') || new URLSearchParams(location.search).get('ph') ? location.search.replace(/room=[^&]*&?/, '') : '')); named(() => askCode(invited)); }
 window.__sq = { get host() { return host; }, game, kart, input, get KR() { return KR; }, R, get screen() { return screen; } };

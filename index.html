@@ -64,7 +64,14 @@
 <div id="busy" hidden><i></i><p></p><button class="btn small ghost" id="b-stop" hidden>Change the code</button></div>
 <div id="note" role="status"></div>
 <div id="turn"><div><i></i><p>Turn your phone sideways</p></div></div>
-<script src="vendor/qrcode.js"></script>
-<script type="module" src="js/main.js"></script>
+<script>
+// If a file fails to arrive, every button would be dead. Load the page again a few times, then say so.
+function retry() {
+  let n = 9; try { n = +sessionStorage.getItem('retry') || 0; sessionStorage.setItem('retry', n + 1); } catch { /* private mode */ }
+  if (n < 4) setTimeout(() => location.reload(), 500 + n * 900); else { try { sessionStorage.removeItem('retry'); } catch { /* private mode */ } const q = document.getElementById('note'); q.textContent = 'The game didn\'t load. Check your connection, then open the link again.'; q.classList.add('on'); }
+}
+</script>
+<script src="vendor/qrcode.js" onerror="retry()"></script>
+<script type="module" src="js/main.js" onerror="retry()"></script>
 </body>
 </html>
