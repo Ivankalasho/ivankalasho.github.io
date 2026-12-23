@@ -15,9 +15,18 @@ export function makeCode() {
   return s;
 }
 
-function peerOptions() {
-  if (q.get('ph')) return { host: q.get('ph'), port: +(q.get('pp') || 9000), path: '/', secure: false, debug: 1, config: { iceServers: [] } };
-  return { debug: 1 };
+// Most phones reach each other directly. When a network won't allow that (often mobile data), one of the free public relays passes
+// the traffic along; it stays encrypted between the phones. Open Relay publishes this key for everyone to use.
+const RELAY = q.get('relay') || 'staticauth.openrelay.metered.ca', RELAY_KEY = 'openrelayprojectsecret';
+async function peerOptions() {
+  const ice = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];
+  try {
+    const username = `${Math.floor(Date.now() / 1000) + 86400}:squad`, enc = new TextEncoder(), key = await crypto.subtle.importKey('raw', enc.encode(RELAY_KEY), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+    const credential = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(username)))));
+    ice.push({ urls: q.get('relay') ? [`turn:${RELAY}`] : [`turn:${RELAY}:80`, `turn:${RELAY}:443?transport=tcp`, `turns:${RELAY}:443?transport=tcp`], username, credential });
+  } catch { /* no relay then, direct only */ }
+  if (q.get('ph')) return { host: q.get('ph'), port: +(q.get('pp') || 9000), path: '/', secure: false, debug: 1, config: q.get('relay') ? { iceServers: ice.slice(2), iceTransportPolicy: 'relay' } : { iceServers: [] } };
+  return { debug: 1, config: { iceServers: ice, sdpSemantics: 'unified-plan' } };
 }
 
 let lib = null;
@@ -57,23 +66,26 @@ export async function openRoom(onLink, onStatus = () => {}) {
   await loadPeer();
   for (let tries = 0; tries < 5; tries++) {
     const code = makeCode();
-    try { return await hostOnce(code, onLink, onStatus); } catch (e) { if (e.type !== 'unavailable-id') throw e; }
+    try { return await hostOnce(code, onLink, onStatus, await peerOptions()); } catch (e) { if (e.type !== 'unavailable-id') throw e; }
   }
   throw new Error('busy');
 }
 
-function hostOnce(code, onLink, onStatus) {
+function hostOnce(code, onLink, onStatus, options) {
   return new Promise((ok, no) => {
-    const peer = new window.Peer(PREFIX + code, peerOptions());
+    const peer = new window.Peer(PREFIX + code, options);
     const links = new Map();
-    let ready = false, closing = false;
+    let ready = false, closing = false, wait = 2500, again = 0;
     const timer = setTimeout(() => { if (!ready) { peer.destroy(); no(new Error('timeout')); } }, 15000);
-    peer.on('open', () => { if (ready) { onStatus('online'); return; } ready = true; clearTimeout(timer); ok({ code, close: () => { closing = true; peer.destroy(); } }); });
+    peer.on('open', () => { if (ready) { onStatus('online'); return; } ready = true; clearTimeout(timer); ok({ code, close: () => { closing = true; peer.destroy(); },
+      // After the phone was asleep the line to the matchmaker is dead even if it doesn't look it. Open a new one under the same code; friends already in stay connected.
+      refresh: () => { if (closing || peer.destroyed) return; wait = 50; if (peer.disconnected) back(); else peer.disconnect(); } }); });
+    const back = () => { clearTimeout(again); again = setTimeout(() => { if (closing || peer.destroyed || !peer.disconnected) return; try { peer.reconnect(); } catch { /* retry on next event */ } }, wait); wait = 2500; };
     peer.on('error', (e) => { if (!ready) { clearTimeout(timer); peer.destroy(); no(e); } });
     // Losing the matchmaking server doesn't drop friends who are already connected; keep trying so new ones can still join.
-    peer.on('disconnected', () => { if (!ready || closing || peer.destroyed) return; onStatus('offline'); setTimeout(() => { if (!peer.destroyed) try { peer.reconnect(); } catch { /* retry on next event */ } }, 2500); });
+    peer.on('disconnected', () => { if (!ready || closing || peer.destroyed) return; onStatus('offline'); back(); });
     peer.on('connection', (c) => {
-      const key = c.peer;
+      const key = c.peer + ':' + (c.metadata?.n || 0); // one entry per try, so a failed try can't close a later one
       let l = links.get(key);
       if (!l || l.closed) { l = new Link(key); links.set(key, l); }
       const kind = c.label === 'u' ? 'u' : 'r';
@@ -83,25 +95,46 @@ function hostOnce(code, onLink, onStatus) {
   });
 }
 
-export async function joinRoom(code) {
-  if (LOCAL) return localJoin(code);
-  await loadPeer();
-  return new Promise((ok, no) => {
-    const peer = new window.Peer(peerOptions());
-    let done = false;
-    const fail = (e) => { if (done) return; done = true; clearTimeout(timer); peer.destroy(); no(e); };
-    const timer = setTimeout(() => fail(Object.assign(new Error('timeout'), { type: 'timeout' })), 18000);
-    peer.on('error', fail);
-    peer.on('open', () => {
-      const link = new Link(PREFIX + code);
-      const r = peer.connect(PREFIX + code, { label: 'r', reliable: true, serialization: 'json' });
-      const u = peer.connect(PREFIX + code, { label: 'u', reliable: false, serialization: 'json' });
-      link.attach(r, 'r'); link.attach(u, 'u');
-      const end = link.end.bind(link);
-      link.end = () => { end(); setTimeout(() => peer.destroy(), 200); };
-      r.on('open', () => { if (done) return; done = true; clearTimeout(timer); link.open = true; ok(link); });
+// Keeps trying until it works, `stop()` is called, or two minutes pass: the host has often just switched apps to send the code.
+// onStatus: 'looking' | 'missing' (nobody answers to that code yet) | 'found' (talking, now connecting) | 'blocked' (found, but the networks won't connect) | 'offline'
+export function joinRoom(code, onStatus = () => {}) {
+  if (LOCAL) return { done: localJoin(code), stop() {} };
+  let quit = () => {}, stopped = false;
+  const done = (async () => {
+    await loadPeer(); const options = await peerOptions();
+    return new Promise((ok, no) => {
+      let peer = null, cur = null, n = 0, over = false, blocked = 0, tick = 0, seen = 'timeout'; const start = Date.now();
+      const say = (t) => { seen = t; onStatus(t); };
+      const finish = (e, link) => { if (over) return; over = true; clearInterval(tick); if (link) { ok(link); return; } if (cur) cur.link.end(); if (peer) peer.destroy(); no(Object.assign(new Error(e), { type: e })); };
+      quit = () => finish('stopped'); if (stopped) { quit(); return; }
+      const attempt = () => {
+        if (over || !peer.open) return; if (cur) cur.link.end();
+        const link = new Link(PREFIX + code), c = cur = { link, at: Date.now(), found: false }, opts = { serialization: 'json', metadata: { n: ++n } };
+        const r = peer.connect(PREFIX + code, { ...opts, label: 'r', reliable: true }), u = peer.connect(PREFIX + code, { ...opts, label: 'u', reliable: false }); if (!r || !u) { cur = null; return; }
+        c.r = r; link.attach(r, 'r'); link.attach(u, 'u');
+        r.on('open', () => { if (over || cur !== c) return; const end = link.end.bind(link), p = peer; link.end = () => { end(); setTimeout(() => p.destroy(), 200); }; link.open = true; finish(null, link); });
+      };
+      const connect = () => {
+        if (peer) peer.destroy(); cur = null; const p = peer = new window.Peer(options); p.madeAt = Date.now();
+        p.on('open', () => { if (p === peer) attempt(); });
+        p.on('error', (e) => {
+          if (over || p !== peer) return;
+          if (e.type === 'browser-incompatible') finish(e.type);
+          else if (e.type === 'peer-unavailable') { if (cur && !cur.found && Date.now() - cur.at > 2500) { say('missing'); cur.link.end(); cur = null; } }
+          else if (!cur?.found) say('offline');
+        });
+      };
+      onStatus('looking'); connect();
+      tick = setInterval(() => {
+        if (over) return; const now = Date.now(); if (now - start > 120000) { finish(seen); return; }
+        if (!peer.open) { if (now - peer.madeAt > 8000 || (peer.disconnected && now - peer.madeAt > 2500)) { say('offline'); connect(); } return; }
+        if (!cur) { attempt(); return; }
+        const age = now - cur.at; if (!cur.found && cur.r.peerConnection?.remoteDescription) { cur.found = true; cur.at = now; if (!blocked) say('found'); return; }
+        if (cur.found ? age > 20000 || cur.link.closed : age > 9000 || cur.link.closed) { if (cur.found) { blocked++; say('blocked'); } else say('missing'); attempt(); }
+      }, 500);
     });
-  });
+  })();
+  return { done, stop: () => { stopped = true; quit(); } };
 }
 
 // ---------------------------------------------------------------- same-browser channel

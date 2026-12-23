@@ -43,7 +43,7 @@ function go(s) {
   if (s === 'title') sound.music('title'); if (s === 'map' || s === 'lobby' || s === 'arena') sound.music('map');
 }
 function note(t) { const n = $('note'); n.textContent = t; n.classList.add('on'); clearTimeout(note.t); note.t = setTimeout(() => n.classList.remove('on'), 3200); }
-const busy = (t) => { show('busy', !!t); if (t) $('busy').querySelector('p').textContent = t; };
+const busy = (t) => { show('busy', !!t); show('b-stop', false); if (t) $('busy').querySelector('p').textContent = t; };
 
 function onPhase(p, m) {
   if (p === 'welcome') { busy(null); if (screen !== 'lobby') go('lobby'); renderLobby(); }
@@ -71,33 +71,51 @@ async function startHost(alone) {
   room = r; code = r?.code || null; host = new Host(code); game.isHost = kart.isHost = true; const lb = loopback(); link = lb.c; host.connect(lb.h); link.send({ k: 'hello', v: VERSION, uid, name: me.name, char: me.char }); for (const l of links) host.connect(l);
   if (alone) { host.addBot(); host.addBot(); } busy(null); go('lobby'); renderLobby(true);
 }
+const SEARCH = {
+  looking: (c) => `Finding room ${c}…`, found: () => 'Found it! Connecting…', offline: () => 'Waiting for the internet…',
+  missing: (c) => `No answer from ${c} yet. Check the letters, and ask the host to have the game open on their screen. Still trying…`,
+  blocked: () => 'Found the room, but your phones can\'t reach each other yet. Get on the same Wi-Fi if you can. Still trying…',
+};
+let search = null;
 async function startJoin(c) {
-  sound.unlock(); input.askMotion(); keepAwake(); solo = false; busy('Finding room ' + c + '…');
-  try { const l = await joinRoom(c); link = l; code = c; game.isHost = kart.isHost = false; l.onmsg = onMsg; l.onclose = () => { if (link === l) { link = null; busy(null); leave(); askCode(c); note('Lost the connection. Tap Join to hop back in.'); } }; heard = performance.now(); l.send({ k: 'hello', v: VERSION, uid, name: me.name, char: me.char }); sound.play('join'); }
-  catch (e) { busy(null); console.warn(e); note(e.type === 'peer-unavailable' ? `No room called ${c}. Check the code with the host.` : 'Couldn\'t reach that room. Being on the same Wi-Fi helps.'); if (screen !== 'keys') go('title'); }
+  sound.unlock(); input.askMotion(); keepAwake(); solo = false; if (search) search.stop(); const s = search = joinRoom(c, (t) => { if (search === s || !search) { busy(SEARCH[t](c)); show('b-stop', true); } });
+  try { const l = await s.done; if (search !== s) { l.close(); return; } search = null; link = l; code = c; game.isHost = kart.isHost = false; l.onmsg = onMsg; l.onclose = () => { if (link === l) { link = null; busy(null); leave(); askCode(c); note('Lost the connection. Tap Join to hop back in.'); } }; heard = performance.now(); l.send({ k: 'hello', v: VERSION, uid, name: me.name, char: me.char }); sound.play('join'); }
+  catch (e) { if (search !== s) return; search = null; busy(null); console.warn(e); note(e.type === 'missing' || e.type === 'peer-unavailable' ? `No room called ${c}. Check the code with the host.` : e.type === 'offline' ? 'No internet right now. Try again in a moment.' : 'Couldn\'t reach that room. Get on the same Wi-Fi and try again.'); if (screen !== 'keys') go('title'); }
 }
+$('b-stop').onclick = () => { const s = search; search = null; if (s) s.stop(); busy(null); askCode(''); };
 // Lets the host recognise this phone when it comes back, so nobody shows up twice.
 const uid = (() => { const id = Math.random().toString(36).slice(2, 12); try { const old = sessionStorage.getItem('sq-uid'); if (old) return old; sessionStorage.setItem('sq-uid', id); } catch { /* private mode */ } return id; })();
 function leave() { const l = link, r = room, H = host; link = host = null; if (H) H.bye(); if (l) l.close(); if (r) setTimeout(() => r.close(), 250); room = host = null; game.active = kart.active = false; game.ended = kart.ended = null; game.pid = -1; game.players = []; closeSheet(); if (KR) KR.clear(); go('title'); }
+let hidTime = 0;
 async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* not allowed right now */ } }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (link) keepAwake(); sound.unlock(); last = 0; heard = performance.now(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (link) keepAwake(); sound.unlock(); last = 0; heard = performance.now(); if (room?.refresh && performance.now() - hidTime > 1500) { room.refresh(); if (screen === 'lobby') note('Your room is open. Stay on this screen while friends join.'); } } else hidTime = performance.now(); });
+addEventListener('online', () => room?.refresh?.());
 // A hidden page stops drawing, so keep the line open from a timer while someone is off sending the link or answering a text.
 let hidAt = 0; setInterval(() => { if (!document.hidden) { hidAt = 0; return; } if (!link) return; hidAt ||= performance.now(); if (host) host.all({ k: 'hi', away: 1 }); else if (screen !== 'play' || performance.now() - hidAt < 30000) link.send({ k: 'hi' }); }, 1500);
 addEventListener('pagehide', () => { if (host) host.bye(); else if (link) link.close(); });
 function fullscreen() { if (!touch || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return; const d = document.documentElement; try { d.requestFullscreen?.({ navigationUI: 'hide' }).then(() => screen_lock()).catch(() => {}); } catch { /* iPhone Safari has no page fullscreen */ } }
 const screen_lock = () => window.screen.orientation?.lock?.('landscape').catch(() => {});
 
-// ---------------------------------------------------------------- on-screen keys (no phone keyboard, so shaking never pops up "Undo Typing")
-let kp = null;
-function keypad({ title, sub, letters, max, boxes, value = '', ok, done, back }) {
-  kp = { value, max, boxes, done, back, letters }; $('k-title').textContent = title; $('k-sub').textContent = sub; $('k-ok').textContent = ok; const pad = $('k-pad'); pad.textContent = '';
-  for (const ch of letters) { const b = document.createElement('button'); b.textContent = ch === ' ' ? 'Space' : ch; if (ch === ' ') b.className = 'wide'; b.onclick = () => press(ch); pad.append(b); } const d = document.createElement('button'); d.textContent = 'Delete'; d.className = 'wide'; d.onclick = () => press('del'); pad.append(d); drawKeys(); go('keys');
+// ---------------------------------------------------------------- typing (the phone's own keyboard)
+let kp = null; const kin = $('k-in');
+const tidy = (v) => (kp.code ? [...v.toUpperCase()].filter((c) => CODE_LETTERS.includes(c)).join('') : v.replace(/[^\p{L}\p{N} .'-]/gu, '').replace(/^\s+/, '')).slice(0, kp.max);
+function ask({ title, sub, max, isCode = false, value = '', ok, done, back }) {
+  kp = { max, code: isCode, done, back }; $('k-title').textContent = title; $('k-sub').textContent = sub; $('k-ok').textContent = ok; kin.className = isCode ? 'code' : ''; kin.autocapitalize = isCode ? 'characters' : 'words'; kin.placeholder = isCode ? 'ABCD'.replace(/./g, '•') : 'Tap to type'; kin.value = value; typed(); go('keys'); kin.focus();
 }
-function press(ch) { if (!kp) return; sound.unlock(); sound.play('tap'); if (ch === 'del') kp.value = kp.value.slice(0, -1); else if (kp.boxes && kp.value.length >= kp.max) kp.value = ch; else if (kp.value.length < kp.max) kp.value += kp.boxes || !kp.value || kp.value.endsWith(' ') ? ch : ch.toLowerCase(); drawKeys(); if (kp.boxes && kp.value.length === kp.max && ch !== 'del') setTimeout(() => $('k-ok').click(), 160); }
-function drawKeys() { const o = $('k-out'); o.textContent = ''; if (kp.boxes) for (let i = 0; i < kp.max; i++) { const b = document.createElement('b'); b.textContent = kp.value[i] || ''; if (!kp.value[i]) b.className = 'empty'; o.append(b); } else { const b = document.createElement('b'); b.className = kp.value ? 'nm' : 'nm empty'; b.textContent = kp.value; o.append(b); } $('k-ok').disabled = kp.boxes ? kp.value.length < kp.max : !kp.value.trim(); }
-addEventListener('keydown', (e) => { if (screen !== 'keys' || !kp) return; if (e.key === 'Backspace') press('del'); else if (e.key === 'Enter') $('k-ok').click(); else if (e.key.length === 1 && kp.letters.includes(e.key.toUpperCase())) press(e.key.toUpperCase()); });
-$('k-ok').onclick = () => { const k = kp; if (k && !$('k-ok').disabled) k.done(k.value.trim()); }; $('k-cancel').onclick = () => kp && kp.back();
-const askCode = (v = '') => keypad({ title: 'Join a room', sub: 'Type the 4 letters on the host\'s phone', letters: CODE_LETTERS, max: CODE_LEN, boxes: true, value: v, ok: 'Join', done: (c) => { fullscreen(); startJoin(c); }, back: () => go('title') });
+function typed() { const v = tidy(kin.value); $('k-ok').disabled = kp.code ? v.length < kp.max : !v.trim(); return v; }
+function submitKeys() { const k = kp, v = typed().trim(); if (!k || $('k-ok').disabled) return; kin.blur(); k.done(v); }
+// Letters are put in by hand rather than by the browser, so an iPhone has nothing to offer "Undo Typing" for when you shake it later.
+kin.addEventListener('beforeinput', (e) => {
+  if (!kp || !e.cancelable || e.isComposing || e.inputType === 'insertLineBreak') return; let a = kin.selectionStart, z = kin.selectionEnd, add = ''; const v = kin.value;
+  if (e.inputType.startsWith('delete')) { if (a === z) a = /Word|Line/.test(e.inputType) ? 0 : Math.max(0, a - 1); } else if (e.inputType.startsWith('insert')) add = e.data ?? e.dataTransfer?.getData('text/plain') ?? ''; else { e.preventDefault(); return; }
+  e.preventDefault(); if (kp.code && add && a === z && v.length >= kp.max) { a = 0; z = v.length; } // a full code: start over
+  const left = tidy(v.slice(0, a) + add); kin.value = tidy(left + v.slice(z)); kin.setSelectionRange(left.length, left.length); changed(!!add);
+});
+kin.addEventListener('input', () => changed(true)); // keyboards that insist on doing it themselves (Android)
+function changed(added) { sound.play('tap'); const v = typed(), k = kp; if (added && k.code && v.length === k.max) setTimeout(() => { if (kp === k && screen === 'keys' && typed().length === k.max && $('busy').hidden) submitKeys(); }, 200); }
+kin.addEventListener('blur', () => { scrollTo(0, 0); });
+$('k-form').onsubmit = (e) => { e.preventDefault(); sound.unlock(); submitKeys(); }; $('k-cancel').onclick = () => { kin.blur(); if (kp) kp.back(); };
+const askCode = (v = '') => ask({ title: 'Join a room', sub: 'Type the 4 letters on the host\'s phone', max: CODE_LEN, isCode: true, value: v, ok: 'Join', done: (c) => { fullscreen(); startJoin(c); }, back: () => go('title') });
 
 // ---------------------------------------------------------------- lobby
 const pcache = new Cache(3);
@@ -113,7 +131,7 @@ function renderLobby(fresh) {
 }
 const inviteUrl = () => { const u = new URL(location.href); const n = new URL(u.origin + u.pathname); n.searchParams.set('room', code); return n.href; };
 $('b-share').onclick = async () => { const url = inviteUrl(); try { if (navigator.share) await navigator.share({ title: 'Stogie Squad', text: `Join my Stogie Squad room: ${code}`, url }); else { await navigator.clipboard.writeText(url); note('Link copied. Paste it to your friends.'); } } catch (e) { if (e.name !== 'AbortError') note(url); } };
-const askName = (ok, done, back) => keypad({ title: 'What\'s your name?', sub: 'Everyone sees it above your player', letters: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ ', max: 10, value: me.named ? me.name : '', ok, done: (v) => { me.name = cleanName(v); me.named = true; store.set('name', me.name); done(); }, back });
+const askName = (ok, done, back) => ask({ title: 'What\'s your name?', sub: 'Everyone sees it above your player', max: 10, value: me.named ? me.name : '', ok, done: (v) => { me.name = cleanName(v); me.named = true; store.set('name', me.name); done(); }, back });
 // Nobody plays as a mystery: the first time on a phone, ask for a name before going on.
 const named = (next) => (me.named ? next() : askName('Next', next, () => go('title')));
 $('b-name').onclick = () => askName('Save', () => { io.send({ k: 'name', name: me.name }); go('lobby'); renderLobby(); }, () => go('lobby'));
