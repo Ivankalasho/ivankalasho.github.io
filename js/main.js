@@ -77,13 +77,13 @@ async function startHost(alone) {
 const SEARCH = {
   looking: (c) => `Finding room ${c}…`, found: () => 'Found it! Connecting…', offline: () => 'Waiting for the internet…',
   missing: (c) => `No answer from ${c} yet. Check the letters, and ask the host to have the game open on their screen. Still trying…`,
-  blocked: () => 'Found the room, but your phones can\'t reach each other yet. Get on the same Wi-Fi if you can. Still trying…',
+  blocked: () => 'Found the room, but one of your networks is blocking the connection. Try switching your phone between Wi-Fi and cell service. Still trying…',
 };
 let search = null;
 async function startJoin(c) {
   sound.unlock(); input.askMotion(); keepAwake(); solo = false; if (search) search.stop(); const s = search = joinRoom(c, (t) => { if (search === s || !search) { busy(SEARCH[t](c)); show('b-stop', true); } });
   try { const l = await s.done; if (search !== s) { l.close(); return; } search = null; link = l; code = c; game.isHost = kart.isHost = false; l.onmsg = onMsg; l.onclose = () => { if (link === l) { link = null; busy(null); leave(); askCode(c); note('Lost the connection. Tap Join to hop back in.'); } }; heard = performance.now(); l.send({ k: 'hello', v: VERSION, uid, name: me.name, char: me.char }); sound.play('join'); }
-  catch (e) { if (search !== s) return; search = null; busy(null); console.warn(e); note(e.type === 'missing' || e.type === 'peer-unavailable' ? `No room called ${c}. Check the code with the host.` : e.type === 'offline' ? 'No internet right now. Try again in a moment.' : 'Couldn\'t reach that room. Get on the same Wi-Fi and try again.'); if (screen !== 'keys') go('title'); }
+  catch (e) { if (search !== s) return; search = null; busy(null); console.warn(e); note(e.type === 'missing' || e.type === 'peer-unavailable' ? `No room called ${c}. Check the code with the host.` : e.type === 'offline' ? 'No internet right now. Try again in a moment.' : 'Couldn\'t get through. Switch your phone between Wi-Fi and cell service, then try again.'); if (screen !== 'keys') go('title'); }
 }
 $('b-stop').onclick = () => { const s = search; search = null; if (s) s.stop(); busy(null); askCode(''); };
 // Lets the host recognise this phone when it comes back, so nobody shows up twice.

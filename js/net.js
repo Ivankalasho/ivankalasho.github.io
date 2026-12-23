@@ -1,5 +1,7 @@
 // Phone-to-phone networking. One phone hosts; the others connect straight to it over WebRTC (PeerJS finds the phones for each other).
 // `?net=local` swaps in a same-browser channel, used for testing with several tabs.
+import { OWN } from './relay.js';
+
 const PREFIX = 'stogiesquad-v1-';
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 export const CODE_LETTERS = LETTERS;
@@ -15,18 +17,21 @@ export function makeCode() {
   return s;
 }
 
-// Most phones reach each other directly. When a network won't allow that (often mobile data), one of the free public relays passes
-// the traffic along; it stays encrypted between the phones. Open Relay publishes this key for everyone to use.
-const RELAY = q.get('relay') || 'staticauth.openrelay.metered.ca', RELAY_KEY = 'openrelayprojectsecret';
+// Phones reach each other directly whenever they can, on any mix of Wi-Fi and mobile data. When a network won't allow that, a relay passes
+// the traffic along; it stays encrypted between the phones. OWN is this game's own relay account (see relay.js), the others are free public ones.
+const relay = q.get('relay'); // tests: ?relay=user:password@host:port uses that relay and nothing else
 async function peerOptions() {
-  const ice = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];
+  const ice = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }, ...OWN, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];
+  // Open Relay used to publish this shared key for everyone. It did not answer when last tested, so it is only a last chance.
   try {
-    const username = `${Math.floor(Date.now() / 1000) + 86400}:squad`, enc = new TextEncoder(), key = await crypto.subtle.importKey('raw', enc.encode(RELAY_KEY), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
-    const credential = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(username)))));
-    ice.push({ urls: q.get('relay') ? [`turn:${RELAY}`] : [`turn:${RELAY}:80`, `turn:${RELAY}:443?transport=tcp`, `turns:${RELAY}:443?transport=tcp`], username, credential });
-  } catch { /* no relay then, direct only */ }
-  if (q.get('ph')) return { host: q.get('ph'), port: +(q.get('pp') || 9000), path: '/', secure: false, debug: 1, config: q.get('relay') ? { iceServers: ice.slice(2), iceTransportPolicy: 'relay' } : { iceServers: [] } };
-  return { debug: 1, config: { iceServers: ice, sdpSemantics: 'unified-plan' } };
+    const username = `${Math.floor(Date.now() / 1000) + 86400}:squad`, enc = new TextEncoder(), key = await crypto.subtle.importKey('raw', enc.encode('openrelayprojectsecret'), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+    const credential = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(username))))), at = 'staticauth.openrelay.metered.ca';
+    ice.push({ urls: [`turn:${at}:80`, `turns:${at}:443?transport=tcp`], username, credential });
+  } catch { /* carry on without it */ }
+  if (relay) { const [who, at] = relay.split('@'), [username, credential] = who.split(':'); ice.splice(0, ice.length, { urls: [`turn:${at}`], username, credential }); }
+  const config = { iceServers: ice, sdpSemantics: 'unified-plan', ...(relay && { iceTransportPolicy: 'relay' }) };
+  if (q.get('ph')) return { host: q.get('ph'), port: +(q.get('pp') || 9000), path: '/', secure: false, debug: 1, config: relay ? config : { iceServers: [] } };
+  return { debug: 1, config };
 }
 
 let lib = null;
