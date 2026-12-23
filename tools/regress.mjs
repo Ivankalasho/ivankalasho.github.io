@@ -1,7 +1,9 @@
 // Bugs that were found once and must never come back. Each check recreates the situation on a real Host with pretend phones.
 import { Host } from '../js/host.js';
 import { VERSION } from '../js/version.js';
-import { unpackPlayer } from '../js/wire.js';
+import { unpackPlayer, packPlayer } from '../js/wire.js';
+import { unpack2, Diver } from '../js/ocean/diver.js';
+import { OCEAN } from '../js/levels.js';
 import { Kart, clampA } from '../js/kart/kart.js';
 import { ARENAS } from '../js/kart/arenas.js';
 globalThis.localStorage = { getItem: () => null, setItem() {} };
@@ -21,4 +23,13 @@ const run = (h, s) => { for (let i = 0; i < s * 60; i++) h.tick(); };
 { const k = new Kart(1, 1); k.reset(40, 40, 0); k.touch({ A: ARENAS[0], boxes: [], shots: [], others: [{ pid: 2, x: 41, y: k.y, z: 40, star: 10, ram: 0 }], emit: () => { k.inv = 165; }, sfx() {}, fx() {} }); ok('computer karts keep their full protection after a hit', k.inv === 165, String(k.inv)); }
 ok('silly angles cannot freeze the game', Math.abs(clampA(1e17)) <= Math.PI && Math.abs(clampA(-7) - (-7 + 2 * Math.PI)) < 1e-9);
 ok('broken messages are ignored', unpackPlayer([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null]) === null);
+// Elimination: bubbles are lives, and the last one floating wins
+const out = (h, pid) => { h.slots.get(pid).ps.state = 'out'; }, elim = (n, left, lvl = 0) => { const [h, ls] = room(n); h.openMap(); h.select(lvl); h.play({ elim: true, left }); return [h, ls]; };
+for (const lvl of [0, OCEAN]) {
+  const w = lvl ? 'ocean' : 'island'; { const [h, ls] = elim(3, 4, lvl); const st = ls[1].got.filter((m) => m.k === 'start').pop(); ok(`${w} elimination gives everyone the bubbles the host picked`, st.elim === true && st.left === 4 && h.slots.get(2).left === 4); out(h, 0); run(h, 1); const live = h.phase === 'play'; out(h, 2); run(h, 4); const e = ls[1].got.find((m) => m.k === 'end'); ok(`${w} elimination ends with the last one floating as the winner`, live && e?.elim && e.res.map((r) => r.pid).join() === '1,2,0' && e.res[0].wins === 1, JSON.stringify(e?.res?.map((r) => r.pid))); h.again(); ok(`${w} elimination can go straight to another round`, h.phase === 'play' && [...h.slots.values()].every((s) => s.left === 4 && s.ps.state === 'play')); }
+  { const [h, ls] = elim(3, 3, lvl); h.slots.get(1).left = 1; ls[1].close(); let l = phone(h, 'u1'), st = l.got.filter((m) => m.k === 'start').pop(); const kept = st?.left === 1; out(h, 1); run(h, 0.2); h.slots.get(1).left = 0; l.close(); l = phone(h, 'u1'); st = l.got.filter((m) => m.k === 'start').pop(); ok(`${w} elimination: leaving and rejoining does not refill bubbles`, kept && st?.left === 0, JSON.stringify([kept, st?.left])); const n = phone(h, 'newbie'); ok(`${w} elimination: someone who joins late watches until the next round`, n.got.filter((m) => m.k === 'start').pop()?.left === 0); }
+}
+{ const [h] = room(1); h.openMap(); h.select(OCEAN); ok('the ocean is open from the start', h.sel === OCEAN); h.select(3); ok('locked island stops stay locked', h.sel === OCEAN); h.play({ elim: false }); run(h, 1); h.session().onGoal(0, 0); run(h, 4); ok('finishing the ocean does not unlock island stops', h.phase === 'results' && h.progress.unlocked === 1, h.phase + h.progress.unlocked); }
+{ const [h, ls] = room(2); h.openMap(); h.select(OCEAN); h.play({ elim: false }); h.world.L.pearls[0] = 1; h.world.L.open.add(0); h.world.cp = 3; ls[1].close(); const l = phone(h, 'u1'), st = l.got.filter((m) => m.k === 'start').pop(); const { SeaWorld } = await import('../js/ocean/oworld.js'), { SeaLevel, seaDef } = await import('../js/ocean/omap.js'), L = new SeaLevel(seaDef()); SeaWorld.unpack(L, st.d); ok('rejoining the ocean keeps opened gates, pearls and the checkpoint', L.pearls[0] === 1 && L.open.has(0) && st.cp === 3); }
+{ const d = new Diver(1, 6); d.reset(100, 300); d.grant(3, { sfx() {}, fx() {}, L: null, toast() {} }); d.shots = [{ id: 1, k: 4, x: 120, y: 300, vx: 5, vy: 0 }]; const u = unpackPlayer(JSON.parse(JSON.stringify(packPlayer(d))), unpack2); ok('cars and shots survive the trip between phones', u && u.ride === 3 && u.shots.length === 1 && u.shots[0].k === 4); const j = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, 0, 'junk']; let safe = true; try { unpackPlayer(j, unpack2); unpackPlayer([1, 5, 5, 0, 0, 0, 0, 0, 0, 0, [], 0, [null, {}, 'x', [[1]]]], unpack2); } catch { safe = false; } ok('broken ocean messages are ignored', safe); }
 process.exit(bad ? 1 : 0);

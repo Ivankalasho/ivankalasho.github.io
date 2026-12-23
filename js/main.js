@@ -1,14 +1,17 @@
 // Boot, menus and the frame loop.
 import { VERSION } from './version.js';
-import { CHARS, MAX_PLAYERS, clamp } from './const.js';
+import { CHARS, MAX_PLAYERS, NAMED, clamp } from './const.js';
 import { Host, cleanName } from './host.js';
-import { Game } from './game.js';
+import { SeaGame } from './ocean/ogame.js';
+import { SeaRenderer } from './ocean/orender.js';
+import { drawPowerIcon, drawCrown, pearl } from './ocean/oart.js';
+import { P } from './ocean/omap.js';
 import { openRoom, joinRoom, CODE_LETTERS, CODE_LEN } from './net.js';
 import { Renderer } from './render.js';
 import { MapView } from './map.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
-import { LEVELS } from './levels.js';
+import { LEVELS, OCEAN, canPlay } from './levels.js';
 import { Cache, drawItem, drawRing, drawBubble, drawGoldCigar } from './art.js';
 import { drawHero } from './hero.js';
 import { ARENAS, drawArenaPreview } from './kart/arenas.js';
@@ -19,7 +22,7 @@ const $ = (id) => document.getElementById(id), show = (id, v = true) => { $(id).
 const store = { get(k, d) { try { return localStorage.getItem('stogie-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('stogie-' + k, v); } catch { /* private mode */ } } };
 const touch = matchMedia('(pointer: coarse)').matches;
 
-const sound = new Sound(), R = new Renderer($('view')), map = new MapView(R), input = new Input($('s-play'));
+const sound = new Sound(), R = new Renderer($('view')), SR = new SeaRenderer(R), map = new MapView(R), input = new Input($('s-play'));
 let host = null, room = null, link = null, screen = 'title', code = null, solo = false, wake = null, KR = null, kloading = null;
 const me = { name: cleanName(store.get('name', CHARS[+store.get('char', 0)]?.name || 'Rico')), char: +store.get('char', 0) || 0, named: !!store.get('name', '') };
 
@@ -29,7 +32,7 @@ const io = {
   buzz: (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch { /* unsupported */ } },
   phase: onPhase,
 };
-const game = new Game(io), kart = new KartGame(io);
+const game = new SeaGame(io), kart = new KartGame(io);
 let heard = 0, beat = 0;
 const onMsg = (m) => { if (!m || typeof m !== 'object') return; heard = performance.now(); if (m.k === 'hi') { if (m.away && screen === 'play') note('The host stepped away. Hang on…'); return; } if (m.k === 'old') { leave(); note('Your games are different versions. Close it on both phones, then open it again.'); return; } if (m.k === 'bye') { if (host) return; leave(); note('The host closed the room.'); return; } if (m.k[0] === 'K') kart.msg(m); else { game.msg(m); if (m.k === 'welcome' || m.k === 'lobby') kart.msg(m); } };
 
@@ -48,12 +51,12 @@ const busy = (t) => { show('busy', !!t); show('b-stop', false); if (t) $('busy')
 function onPhase(p, m) {
   if (p === 'welcome') { busy(null); if (screen !== 'lobby') go('lobby'); renderLobby(); }
   else if (p === 'full') { busy(null); leave(); note('That room already has 6 players.'); }
-  else if (p === 'lobby') { if (m.phase === 'lobby' && screen !== 'lobby' && screen !== 'keys') { game.active = kart.active = false; game.ended = kart.ended = null; go('lobby'); } if (screen === 'play' && game.active && !kart.active) show('b-bub', game.players.length > 1); renderLobby(); renderArenas(); }
+  else if (p === 'lobby') { if (m.phase === 'lobby' && screen !== 'lobby' && screen !== 'keys') { game.active = kart.active = false; game.ended = kart.ended = null; go('lobby'); } if (screen === 'play' && game.active && !kart.active) show('b-bub', game.players.length > 1 && !game.elim); renderLobby(); renderArenas(); }
   else if (p === 'map') { if (m.phase === 'map') { if (screen !== 'map') { kart.active = false; game.ended = kart.ended = null; go('map'); } renderMapBar(); } }
-  else if (p === 'play') { kart.active = false; input.shakeN = 0; labels('Run', 'Jump'); go('play'); show('b-bub', game.players.length > 1); }
+  else if (p === 'play') { kart.active = false; input.shakeN = 0; input.free = game.sea; closeSheet(); if (game.sea) labels('Fire', 'Dash'); else labels('Run', 'Jump'); labels.p = null; go('play'); show('b-bub', game.players.length > 1 && !game.elim); }
   else if (p === 'end') setTimeout(() => { if (game.ended === m) showEnd(m); }, 700);
   else if (p === 'arena') { game.active = kart.active = false; game.ended = kart.ended = null; go('arena'); renderArenas(); getKR().catch(() => {}); }
-  else if (p === 'kplay') { game.active = false; labels('Item', 'Hop'); show('b-bub', false); startKartView(); go('play'); }
+  else if (p === 'kplay') { game.active = false; input.free = false; labels('Item', 'Hop'); show('b-bub', false); startKartView(); go('play'); }
   else if (p === 'kend') setTimeout(() => { if (kart.ended === m) showKartEnd(m); }, 2200);
 }
 function labels(b, a) { $('btn-b').firstChild.textContent = b; $('btn-a').firstChild.textContent = a; }
@@ -125,24 +128,38 @@ let builtChars = false;
 function renderLobby(fresh) {
   if (!link) return; const bots = game.players.filter((p) => p.bot).length; show('room', !!code); show('soloside', !code); $('code').textContent = code || '';
   if (code && (fresh || $('qr').dataset.c !== code)) { $('qr').dataset.c = code; const q = window.qrcode(0, 'M'); q.addData(inviteUrl()); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
-  const box = $('chars'); if (!builtChars) { builtChars = true; for (const C of CHARS) { const b = document.createElement('button'); b.className = 'ch'; b.style.setProperty('--c1', C.color); b.style.setProperty('--c2', C.dark); const cv = document.createElement('canvas'), n = document.createElement('b'), s = document.createElement('small'), e = document.createElement('em'); n.textContent = C.name; s.textContent = C.perk; b.append(cv, e, n, s); bust(cv, C.id); b.onclick = () => { sound.unlock(); sound.play('tap'); io.send({ k: 'char', char: C.id }); me.char = C.id; store.set('char', C.id); }; box.append(b); } }
+  const box = $('chars'); if (!builtChars) { builtChars = true; for (const C of CHARS) { const b = document.createElement('button'); b.className = 'ch'; b.style.setProperty('--c1', C.color); b.style.setProperty('--c2', C.dark); const cv = document.createElement('canvas'), n = document.createElement('b'), e = document.createElement('em'); n.textContent = C.name; b.append(cv, e, n); bust(cv, C.id); b.onclick = () => { sound.unlock(); sound.play('tap'); io.send({ k: 'char', char: C.id }); me.char = C.id; store.set('char', C.id); }; box.append(b); } }
   [...box.children].forEach((b, i) => { const p = game.players.find((q) => q.char === i), e = b.querySelector('em'); b.classList.toggle('me', !!p && p.pid === game.pid); b.classList.toggle('taken', !!p); e.hidden = !p; if (p) e.textContent = p.bot ? 'Computer' : p.name; });
-  $('b-name').textContent = 'Name: ' + me.name; $('n-bots').textContent = bots; for (const id of ['buddies', 'modes']) show(id, !!host); show('l-wait', !host); $('l-title').textContent = 'Pick your character'; $('count').textContent = `${game.players.length} of ${MAX_PLAYERS} in`; $('b-less').disabled = !bots; $('b-more').disabled = game.players.length >= MAX_PLAYERS;
+  $('b-name').textContent = 'Name: ' + me.name; $('n-bots').textContent = bots; for (const id of ['buddies', 'modes']) show(id, !!host); show('l-wait', !host); $('perk').textContent = CHARS[game.info(game.pid).char]?.perk || ''; $('count').textContent = `${game.players.length} of ${MAX_PLAYERS} in`; $('b-less').disabled = !bots; $('b-more').disabled = game.players.length >= MAX_PLAYERS;
 }
 const inviteUrl = () => { const u = new URL(location.href); const n = new URL(u.origin + u.pathname); n.searchParams.set('room', code); return n.href; };
 $('b-share').onclick = async () => { const url = inviteUrl(); try { if (navigator.share) await navigator.share({ title: 'Stogie Squad', text: `Join my Stogie Squad room: ${code}`, url }); else { await navigator.clipboard.writeText(url); note('Link copied. Paste it to your friends.'); } } catch (e) { if (e.name !== 'AbortError') note(url); } };
-const askName = (ok, done, back) => ask({ title: 'What\'s your name?', sub: 'Everyone sees it above your player', max: 10, value: me.named ? me.name : '', ok, done: (v) => { me.name = cleanName(v); me.named = true; store.set('name', me.name); done(); }, back });
+const askName = (ok, done, back) => ask({ title: 'What\'s your name?', sub: 'Everyone sees it above your player', max: 10, value: me.named ? me.name : '', ok, done: (v) => { me.name = cleanName(v); me.named = true; const k = NAMED[me.name.trim().toLowerCase()]; if (k !== undefined) { me.char = k; store.set('char', k); io.send({ k: 'char', char: k }); } store.set('name', me.name); done(); }, back });
 // Nobody plays as a mystery: the first time on a phone, ask for a name before going on.
 const named = (next) => (me.named ? next() : askName('Next', next, () => go('title')));
 $('b-name').onclick = () => askName('Save', () => { io.send({ k: 'name', name: me.name }); go('lobby'); renderLobby(); }, () => go('lobby'));
 $('b-more').onclick = () => { sound.play('tap'); host?.addBot(); }; $('b-less').onclick = () => { sound.play('tap'); host?.removeBot(); };
 $('b-leave').onclick = () => { sound.play('tap'); leave(); };
-$('m-adv').onclick = () => { sound.unlock(); sound.play('tap'); fullscreen(); host?.openMap(); }; $('m-kart').onclick = () => { sound.unlock(); sound.play('tap'); fullscreen(); host?.openArenas(); };
+$('m-adv').onclick = () => { sound.unlock(); sound.play('tap'); fullscreen(); if (host) { if (host.sel === OCEAN) host.sel = host.progress.unlocked - 1; host.openMap(); } };
+$('m-sea').onclick = () => { sound.unlock(); sound.play('tap'); fullscreen(); if (host) { host.sel = OCEAN; host.openMap(); setup(); } }; $('m-kart').onclick = () => { sound.unlock(); sound.play('tap'); fullscreen(); host?.openArenas(); };
 
 // ---------------------------------------------------------------- map and arenas
-function renderMapBar() { const m = game.map; if (!m) return; $('map-blurb').textContent = host ? LEVELS[m.sel].blurb : `${LEVELS[m.sel].blurb} The host starts the level.`; for (const id of ['b-go', 'b-prev', 'b-next']) show(id, !!host); $('b-mapback').setAttribute('aria-label', host ? 'Back to the lobby' : 'Leave the room'); $('b-prev').disabled = m.sel === 0; $('b-next').disabled = m.sel >= m.unlocked - 1; for (const id of ['b-prev', 'b-next']) $(id).style.opacity = $(id).disabled ? 0.35 : 1; }
-$('b-prev').onclick = () => { sound.play('tap'); host?.select(host.sel - 1); }; $('b-next').onclick = () => { sound.play('tap'); host?.select(host.sel + 1); }; $('b-go').onclick = () => { sound.unlock(); sound.play('item'); fullscreen(); host?.play(); }; $('b-mapback').onclick = $('b-arback').onclick = $('b-elobby').onclick = () => { sound.play('tap'); if (host) host.openLobby(); else leave(); };
-$('view').addEventListener('pointerdown', (e) => { sound.unlock(); if (screen !== 'map' || !host) return; const k = R.vw / innerWidth, i = map.hit(e.clientX * k, e.clientY * k); if (i < 0) return; if (i >= game.map.unlocked) { sound.play('bump'); note('Clear the stop before it to unlock this one.'); } else if (i !== host.sel) { sound.play('tap'); host.select(i); } });
+function renderMapBar() { const m = game.map; if (!m) return; $('map-blurb').textContent = host ? LEVELS[m.sel].blurb : `${LEVELS[m.sel].blurb} The host starts the level.`; for (const id of ['b-go', 'b-prev', 'b-next']) show(id, !!host); $('b-mapback').setAttribute('aria-label', host ? 'Back to the lobby' : 'Leave the room'); $('b-prev').disabled = stop(-1) < 0; $('b-next').disabled = stop(1) < 0; for (const id of ['b-prev', 'b-next']) $(id).style.opacity = $(id).disabled ? 0.35 : 1; }
+// The next stop you are allowed to go to, skipping locked ones
+const stop = (d) => { for (let i = game.map.sel + d; i >= 0 && i < LEVELS.length; i += d) if (canPlay(i, game.map.unlocked)) return i; return -1; };
+$('b-prev').onclick = () => { sound.play('tap'); host?.select(stop(-1)); }; $('b-next').onclick = () => { sound.play('tap'); host?.select(stop(1)); }; $('b-go').onclick = () => { sound.unlock(); sound.play('tap'); fullscreen(); setup(); };
+// Match setup: play together, or knock each other out with as many bubbles as the host likes
+const match = { elim: store.get('elim', '0') === '1', left: clamp(+store.get('left', 3) || 3, 1, 20) };
+function setup() {
+  if (!host || !game.map) return; sheet((b) => {
+    const lv = LEVELS[host.sel]; b.append(el('h2', lv.name)); const two = el('div', '', 'pick2'), row = el('div', '', 'bubrow'), n = el('b', ''), say = el('p', '', 'say'), cards = [];
+    for (const [on, t, d] of [[false, 'Team up', lv.ocean ? 'Everyone finishes the ocean together. If you get hit, a friend pops your bubble.' : 'Everyone clears the level together. If you get hit, a friend pops your bubble.'], [true, 'Elimination', 'Everyone for themselves. Run out of bubbles and you\'re out. Last one floating wins, or the first to the finish.']]) { const c = el('button', '', 'opt'); c.append(el('b', t), el('span', d)); c.onclick = () => { sound.play('tap'); match.elim = on; draw(); }; cards.push([c, on]); two.append(c); }
+    const less = el('button', '−', 'step'), more = el('button', '+', 'step'), dots = el('div', '', 'dots'); less.setAttribute('aria-label', 'Fewer bubbles'); more.setAttribute('aria-label', 'More bubbles'); less.onclick = () => { sound.play('tap'); match.left = clamp(match.left - 1, 1, 20); draw(); }; more.onclick = () => { sound.play('bubble'); match.left = clamp(match.left + 1, 1, 20); draw(); }; row.append(el('span', 'Bubbles each'), less, n, more, dots);
+    const draw = () => { for (const [c, on] of cards) { c.classList.toggle('on', match.elim === on); c.setAttribute('aria-pressed', match.elim === on); } row.hidden = !match.elim; n.textContent = match.left; less.disabled = match.left <= 1; more.disabled = match.left >= 20; dots.textContent = ''; for (let i = 0; i < Math.min(match.left, 10); i++) dots.append(el('i')); say.textContent = match.elim ? match.left === 1 ? 'One bubble only. Lose it and you\'re out!' : `Each bubble is a life. Lose all ${match.left} and you\'re out.` : lv.ocean ? 'It takes about 10 minutes. There are checkpoints on the way.' : ''; };
+    const go2 = el('div', '', 'gobar'), start = el('button', 'Start!', 'btn'); start.onclick = () => { sound.unlock(); sound.play('item'); fullscreen(); store.set('elim', match.elim ? 1 : 0); store.set('left', match.left); closeSheet(); host.play({ elim: match.elim, left: match.left }); }; go2.append(say, start); draw(); b.append(two, row, go2);
+  });
+} $('b-mapback').onclick = $('b-arback').onclick = $('b-elobby').onclick = () => { sound.play('tap'); if (host) host.openLobby(); else leave(); };
+$('view').addEventListener('pointerdown', (e) => { sound.unlock(); if (screen !== 'map' || !host) return; const k = R.vw / innerWidth, i = map.hit(e.clientX * k, e.clientY * k); if (i < 0) return; if (!canPlay(i, game.map.unlocked)) { sound.play('bump'); note('Clear the stop before it to unlock this one.'); } else if (i !== host.sel) { sound.play('tap'); host.select(i); } });
 let builtAr = false;
 function renderArenas() { if (screen !== 'arena') return; if (!builtAr) { builtAr = true; ARENAS.forEach((a, i) => { const b = document.createElement('button'); b.className = 'ar'; const cv = document.createElement('canvas'), n = document.createElement('b'), s = document.createElement('small'); n.textContent = a.name; s.textContent = a.blurb; b.append(cv, n, s); drawArenaPreview(cv, a); b.onclick = () => { if (!host) return; sound.unlock(); sound.play('item'); host.playKart(i); }; $('arenas').append(b); }); } show('ar-wait', !host); $('b-arback').setAttribute('aria-label', host ? 'Back to the lobby' : 'Leave the room'); }
 
@@ -153,10 +170,12 @@ function startKartView() { if (KR) { KR.load(kart); return; } busy('Warming up t
 // ---------------------------------------------------------------- results
 function podium(rows, fmt) { const P = $('podium'); P.textContent = ''; P.style.setProperty('--n', rows.length); rows.forEach((r, i) => { const C = CHARS[r.char], d = document.createElement('div'), cv = document.createElement('canvas'), n = document.createElement('b'), s = document.createElement('strong'), t = document.createElement('small'); d.className = 'pod'; d.style.setProperty('--c1', C.color); d.style.setProperty('--c2', C.dark); portrait(cv, r.char, { anim: i ? 'idle' : 'cheer', animT: 10, power: ['smoke', 'big', 'small'][Math.min(i, 2)] }); n.textContent = `${i + 1}. ${r.name}`; [s.textContent, t.textContent] = fmt(r); d.append(cv, n, s, t); P.append(d); }); show('b-cont', !!host); $('b-elobby').textContent = host ? 'Lobby' : 'Leave'; show('e-wait', !host); }
 function showEnd(m) {
-  sound.music(null); sound.play('win'); $('e-title').textContent = m.won ? 'El Cenizo is beaten! The island is yours!' : `${LEVELS[m.lvl].name} cleared!`; const g = m.gold.filter(Boolean).length, top = (k) => m.res.reduce((a, b) => (b[k] > a[k] ? b : a)), hero = top('rescues'), pop = top('bubbles');
-  $('e-sub').textContent = [`Golden Cigars: ${g} of ${m.gold.length}.`, hero.rescues ? `${hero.name} popped the most bubbles (${hero.rescues}).` : '', pop.bubbles > 1 ? `${pop.name} spent the most time floating.` : ''].filter(Boolean).join(' '); podium(m.res, (r) => [r.score.toLocaleString(), `${r.coins} coins, ${r.kills} bugs, ${r.rescues} saves`]); $('b-cont').textContent = 'Back to the map'; $('b-cont').onclick = () => { sound.play('tap'); host?.openMap(); }; go('end');
+  if (m.elim) { const w = m.res[0]; sound.music(null); sound.play('win'); $('e-title').textContent = `${w.name} wins!`; $('e-sub').textContent = w.done ? 'First to the finish.' : m.res.filter((r) => r.left).length > 1 ? 'Only computers were left floating.' : 'Last one floating.'; podium(m.res, (r) => [r.left ? `${r.left} ${r.left === 1 ? 'bubble' : 'bubbles'} left` : 'Popped', `${r.wins} ${r.wins === 1 ? 'win' : 'wins'} tonight`]); $('b-cont').textContent = 'Next round'; $('b-cont').onclick = () => { sound.play('tap'); host?.again(); }; show('b-emap', !!host); go('end'); return; }
+  show('b-emap', false); const sea = !!LEVELS[m.lvl].ocean; sound.music(null); sound.play('win'); $('e-title').textContent = sea ? 'You crossed the whole ocean!' : m.won ? 'El Cenizo is beaten! The island is yours!' : `${LEVELS[m.lvl].name} cleared!`; const g = m.gold.filter(Boolean).length, top = (k) => m.res.reduce((a, b) => (b[k] > a[k] ? b : a)), hero = top('rescues'), pop = top('bubbles');
+  $('e-sub').textContent = [sea ? `Golden Crowns: ${g} of ${m.gold.length}.` : `Golden Cigars: ${g} of ${m.gold.length}.`, sea && m.secs ? `Time: ${Math.floor(m.secs / 60)}:${String(m.secs % 60).padStart(2, '0')}.` : '', hero.rescues ? `${hero.name} popped the most bubbles (${hero.rescues}).` : '', pop.bubbles > 1 ? `${pop.name} spent the most time floating.` : ''].filter(Boolean).join(' '); podium(m.res, (r) => [r.score.toLocaleString(), `${r.coins} coins, ${r.kills} ${sea ? 'hits' : 'bugs'}, ${r.rescues} saves`]); $('b-cont').textContent = 'Back to the map'; $('b-cont').onclick = () => { sound.play('tap'); host?.openMap(); }; go('end');
 }
-function showKartEnd(m) { sound.music(null); sound.play('win'); $('e-title').textContent = `${m.res[0].name} wins the battle!`; $('e-sub').textContent = m.time ? 'Time ran out, so the most balloons wins.' : 'Last kart floating.'; podium(m.res, (r) => [`${r.pops} ${r.pops === 1 ? 'pop' : 'pops'}`, `${r.left} left, ${r.wins} ${r.wins === 1 ? 'win' : 'wins'} tonight`]); $('b-cont').textContent = 'Battle again'; $('b-cont').onclick = () => { sound.play('tap'); host?.openArenas(); }; go('end'); }
+$('b-emap').onclick = () => { sound.play('tap'); host?.openMap(); };
+function showKartEnd(m) { show('b-emap', false); sound.music(null); sound.play('win'); $('e-title').textContent = `${m.res[0].name} wins the battle!`; $('e-sub').textContent = m.time ? 'Time ran out, so the most balloons wins.' : 'Last kart floating.'; podium(m.res, (r) => [`${r.pops} ${r.pops === 1 ? 'pop' : 'pops'}`, `${r.left} left, ${r.wins} ${r.wins === 1 ? 'win' : 'wins'} tonight`]); $('b-cont').textContent = 'Battle again'; $('b-cont').onclick = () => { sound.play('tap'); host?.openArenas(); }; go('end'); }
 
 // ---------------------------------------------------------------- sheets
 function sheet(build) { const b = $('sh-body'); b.textContent = ''; build(b); show('sheet'); b.scrollTop = 0; } function closeSheet() { show('sheet', false); } $('sh-x').onclick = () => { sound.play('tap'); closeSheet(); }; $('sheet').onclick = (e) => { if (e.target === $('sheet')) closeSheet(); };
@@ -171,6 +190,9 @@ function howTo() {
     const grid = (items) => { const g = el('div', '', 'pw'); for (const [draw, name, text] of items) { const d = el('div'), cv = document.createElement('canvas'); cv.width = cv.height = 132; const c = cv.getContext('2d'); c.scale(5, 5); c.translate(13.2, 21); draw(c); const t = el('span'); t.append(el('b', name), document.createTextNode(text)); d.append(cv, t); g.append(d); } return g; }; const A = new Cache(5), it = (k) => (c) => drawItem(c, A, k, 0, 0, 10);
     b.append(el('h2', 'How to play'), el('h3', 'Adventure'), el('p', 'Everyone runs through the island together. Slide your left thumb to move. Push further to run. Tap Jump, or hold it to go higher. Pull down in the air to slam the ground. Jump off walls, off enemies and off each other\'s heads.'), el('p', 'Get hit while small and you float off in a bubble. Shake your phone to float toward a friend, and they pop you free by touching you. If everybody is in a bubble at once, the squad loses a life.'));
     b.append(grid([[it(0), 'Match', 'Lights you up, so you can take a hit'], [it(1), 'Smoke Rings', 'Shoot rings that beat bugs, grab coins and pop friends\' bubbles'], [it(2), 'Torch Jet', 'Hold Jump in the air to fly'], [it(3), 'Gold Band', 'Nothing can hurt you for 10 seconds'], [it(5), 'Double Corona', 'Turn giant and smash through everything'], [it(4), 'Golden Leaf', 'One more life for the squad'], [(c) => { c.translate(0, -8); c.scale(0.7, 0.7); drawGoldCigar(c, A, 0, 0, 0); }, 'Golden Cigars', 'Three are hidden in every level'], [(c) => { drawHero(c, A, { x: 0, y: -2, face: 1, char: 1, anim: 'bubble', power: 'small' }); drawBubble(c, 0, -8, 0, 0, '#2f7de8'); }, 'Bubble', 'Shake to move. The circle button puts you in one if you need a lift']]));
+    b.append(el('h3', 'The Big Blue'), el('p', 'One giant ocean, 12 zones, about 10 minutes. Slide your left thumb to swim any way you like. Hold Fire to shoot. Tap Dash to burst forward. Pearls open the gates, so split up and find them. Watch out for the giant shark and the kraken at the end.'), el('p', 'On a jet ski, pull down to dive, then let go to rocket out of the water. On the hydro board, hold Rise to fly, then pull down to dive-bomb whatever is below you.'));
+    const pw = (k) => (c) => { c.save(); c.scale(0.76, 0.76); drawPowerIcon(c, A, k); c.restore(); }; b.append(grid([[pw(P.SKI), 'Jet Ski', 'Fast on top of the water. Hit ramps to fly'], [pw(P.FLY), 'Hydro Board', 'Fly over the sea and dive-bomb'], [pw(P.CAR), 'Sub Car', 'A sports car that drives underwater and fires rockets'], [pw(P.ORCA), 'Orca Rush', 'Ride an orca. Nothing can hurt you'], [pw(P.TURBO), 'Turbo Fins', 'Swim a lot faster'], [pw(P.STORM), 'Storm Trident', 'Lightning that jumps between enemies'], [pw(P.TORP), 'Shark Torpedo', 'Chases its target, then blows up'], [pw(P.FROST), 'Frost Ray', 'Freezes whatever it hits'], [pw(P.SHIELD), 'Pearl Shield', 'Soaks up three hits'], [pw(P.HEART), 'Heart', 'One more life for the squad'], [(c) => { c.translate(0, -8); pearl(c, 0, 0, 8); }, 'Pearls', 'Find them all to open the gate'], [(c) => { c.translate(0, -7); c.scale(0.8, 0.8); drawCrown(c, A, 0, 0, 0); }, 'Golden Crowns', 'Six are hidden in the ocean']]));
+    b.append(el('h3', 'Elimination'), el('p', 'The host picks this when starting any level, and chooses how many bubbles everyone gets. Each bubble is a life. Shoot, ram and stomp the others. When your last bubble pops you\'re out, and you can watch the rest. Last one floating wins, or the first to reach the finish.'));
     b.append(el('h3', 'Balloon Battle'), el('p', 'Every kart starts with 4 balloons. Your kart drives itself forward, and you steer with your left thumb. Pull down to brake and reverse. Tap Hop to jump. Hold it while turning to drift, then let go for a boost. Drive through cigar boxes for power-ups and tap Item to use them. Lose all 4 balloons and you come back as a smoke ghost who can still cause trouble. Last one floating wins. Shake your phone to recover faster when you spin out.'));
     b.append(grid(KITEMS.map((k, i) => [(c) => drawKartItem(c, i, 0, -9, 1), k.name, k.text])));
   });
@@ -184,21 +206,29 @@ input.tiltOn = store.get('tilt', '0') === '1';
 
 // ---------------------------------------------------------------- frame loop
 let last = 0, acc = 0;
+// Older phones: if the picture is not smooth, draw it a little less sharp. If that does not help (battery saver holds phones at 30), put it back.
+const pace = { n: -40, sum: 0, was: 0, back: 1000, off: false };
+function smooth(dt) {
+  if (pace.off || screen !== 'play' || !game.active) { pace.n = -40; pace.sum = 0; return; } if (dt > 250) return; if (++pace.n > 0) pace.sum += dt; if (pace.n < 120) return;
+  const a = pace.sum / pace.n, set = (v) => { R.cap = v; resize(); }; pace.n = -40; pace.sum = 0;
+  if (pace.was && a > pace.was * 0.92) { set(pace.back); pace.off = true; return; } pace.was = 0;
+  if (a > 21 && R.cv.height > 560) { pace.was = a; pace.back = R.cap || 1000; set(Math.round(R.cv.height * 0.76)); }
+}
 function frame(now) {
-  requestAnimationFrame(frame); if (!last) last = now; acc += clamp(now - last, 0, 120); last = now; let n = 0;
+  requestAnimationFrame(frame); if (last) smooth(now - last); if (!last) last = now; acc += clamp(now - last, 0, 120); last = now; let n = 0;
   while (acc >= 1000 / 60 && n++ < 6) { acc -= 1000 / 60; tick(); } if (n >= 6) acc = 0;
   try { draw(); } catch (e) { if (!frame.err) { frame.err = 1; console.error(e); } }
 }
 function tick() {
   if (link && !host && ++beat % 90 === 0) { link.send({ k: 'hi' }); const q = performance.now() - heard; if (q > 15000) { link.close(); return; } if (q > 3500) note('Waiting for the host\'s phone…'); }
-  if (host) host.tick(); const inp = input.read(), menu = !$('sheet').hidden; if (menu) Object.assign(inp, { left: false, right: false, down: false, a: false, b: false, run: false, steer: 0 }); game.motionOk = input.motionOk; kart.motionOk = input.motionOk;
-  if (game.active) { game.step(inp); if (game.time % 12 === 0) { const p = game.me.power; if (labels.p !== p) { labels.p = p; $('btn-b').firstChild.textContent = p === 'smoke' ? 'Puff' : 'Run'; } } } else labels.p = null;
+  if (host) host.tick(); const inp = input.read(), menu = !$('sheet').hidden; if (menu) Object.assign(inp, { left: false, right: false, down: false, a: false, b: false, run: false, steer: 0, ax: 0, ay: 0 }); game.motionOk = input.motionOk; kart.motionOk = input.motionOk;
+  if (game.active) { game.step(inp); if (game.sea) { if (game.time % 6 === 0) { const q = game.me.ride === P.FLY ? 'Rise' : game.me.ride === P.SKI && game.L.sky(game.me.x) ? 'Jump' : 'Dash'; if (labels.p !== q) { labels.p = q; $('btn-a').firstChild.textContent = q; } } } else if (game.time % 12 === 0) { const p = game.me.power; if (labels.p !== p) { labels.p = p; $('btn-b').firstChild.textContent = p === 'smoke' ? 'Puff' : 'Run'; } } } else labels.p = null;
   if (kart.active) kart.step(inp, menu);
 }
 function draw() {
   if (kart.active && screen === 'play') { if (KR) KR.draw(kart); return; }
   if (screen === 'map' && game.map) map.draw(game.map, game.players, game.pid);
-  else if (game.active && (screen === 'play' || screen === 'end')) R.draw(game);
+  else if (game.active && (screen === 'play' || screen === 'end')) (game.sea ? SR : R).draw(game);
   else R.title(game.players.length ? game.players.map((p) => p.char) : [0, 1, 2, 3, 4, 5]);
 }
 const resize = () => { R.resize(); if (KR) KR.resize(); }; addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 250)); document.addEventListener('gesturestart', (e) => e.preventDefault()); document.addEventListener('contextmenu', (e) => e.preventDefault()); document.addEventListener('pointerdown', () => sound.unlock(), { passive: true });

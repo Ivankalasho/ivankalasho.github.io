@@ -167,4 +167,7 @@ function ashtray() {
   return b.done();
 }
 
-export const LEVELS = [fields(), barn(), factory(), humidor(), havana(), ashtray()];
+// The island's six stops, then the ocean. The sea has its own engine in js/ocean and is open from the start.
+export const LAND = 6, OCEAN = 6;
+export const LEVELS = [fields(), barn(), factory(), humidor(), havana(), ashtray(), { name: 'The Big Blue', ocean: true, theme: 'sea', blurb: 'A giant ocean with jet skis, sub cars and a kraken. About 10 minutes.', gold: Array.from({ length: 6 }, () => ({})) }];
+export const canPlay = (i, unlocked) => i === OCEAN || (i >= 0 && i < Math.min(unlocked, LAND));

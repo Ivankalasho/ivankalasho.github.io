@@ -5,7 +5,7 @@ import { cutterState, moverPos } from './level.js';
 
 export class Bot {
   constructor(pid, char, { solo = false } = {}) { this.p = new Player(pid, char); this.hold = 0; this.solo = solo; this.think = 0; this.stuck = 0; this.lastX = 0; this.shakeT = 60 + pid * 17; this.lag = 26 + pid * 11; }
-  reset(x, y) { this.p.power = 'small'; this.p.reset(x, y); this.hold = 0; this.stuck = 0; }
+  reset(x, y) { this.p.power = this.p.char === 8 ? 'big' : 'small'; this.p.reset(x, y); this.hold = 0; this.stuck = 0; }
 
   input(env, humans) {
     const p = this.p, L = env.L, inp = { left: false, right: false, down: false, a: false, b: false, run: false, shake: 0 };

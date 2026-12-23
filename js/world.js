@@ -265,10 +265,10 @@ export class World {
       case 'cp': if (!this.cp) { this.cp = true; S.fx(['cp']); } break;
       case 'gold': if (this.gold[a] === 0) { this.gold[a] = 1; S.fx(['gold', a, pid]); this.award(pid, 2000, this.def.gold[a].x, this.def.gold[a].y - 12); } break;
       case 'goal': S.onGoal(pid, clamp(a | 0, 0, 12)); break;
-      case 'bubble': S.stat(pid, 'bubbles', 1); S.fx(['bb', pid, a]); break;
+      case 'bubble': S.stat(pid, 'bubbles', 1); S.fx(['bb', pid, a, b]); break;
       case 'freed': if (a !== pid) { S.stat(a, 'rescues', 1); S.score(a, 1000); S.fx(['fr', pid, a]); } break;
       case 'quake': S.fx(['q', a, b, pid]); for (const e of this.enemies) if (e.st === ES.WALK && e.live && e.ground && (e.type === ENEMY.ASH || e.type === ENEMY.BEETLE) && Math.abs(e.x - a) < 34 && Math.abs(e.y - b) < 6) { if (e.type === ENEMY.ASH) { this.die(e, Math.sign(e.x - a) || 1); this.award(pid, 200, e.x, e.y - 14); S.stat(pid, 'kills', 1); } else { e.st = ES.SHELL; e.t = 0; e.vx = 0; } } break;
-      case 'boing': S.fx(['bo', a]); break;
+      case 'boing': S.fx(['bo', a, pid]); break;
     }
   }
 

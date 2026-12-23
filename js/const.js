@@ -29,7 +29,13 @@ export const CHARS = [
   { id: 3, name: 'Jade',   color: '#2fb35a', dark: '#14703a', perk: 'Stays safe longer after a hit' },
   { id: 4, name: 'Zeke',   color: '#a34fe0', dark: '#65259a', perk: 'Hold jump to float down' },
   { id: 5, name: 'Roxy',   color: '#ff6fa8', dark: '#b53469', perk: 'Extra twist jump in the air' },
+  { id: 6, name: 'Duke',   color: '#1fb6cf', dark: '#0b5c72', perk: 'Smoke and shots fly farther' },
+  { id: 7, name: 'Sunny',  color: '#f3ead2', dark: '#a08a5e', perk: 'Coins float over to you' },
+  { id: 8, name: 'Rosie',  color: '#f0305e', dark: '#8a1236', perk: 'Starts every level powered up' },
+  { id: 9, name: 'Max',    color: '#ff8a2a', dark: '#a84c0a', perk: 'Zooms out of bubbles faster' },
 ];
+// Type one of these as your name and you get that character. Lower case, for example { alex: 6 }.
+export const NAMED = {};
 
 export const ENEMY = { ASH: 0, BEETLE: 1, MOTH: 2, WORM: 3, BOSS: 4 };
 export const ITEM = { MATCH: 0, SMOKE: 1, TORCH: 2, BAND: 3, LEAF: 4, MEGA: 5 };

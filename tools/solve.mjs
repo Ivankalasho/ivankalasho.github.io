@@ -1,5 +1,6 @@
 // Proves every level can be finished (and every Golden Cigar reached) by searching over real player physics.
-import { LEVELS } from '../js/levels.js';
+import { LEVELS as ALL, LAND } from '../js/levels.js';
+const LEVELS = ALL.slice(0, LAND);
 import { Level } from '../js/level.js';
 import { Player } from '../js/player.js';
 import { T } from '../js/const.js';

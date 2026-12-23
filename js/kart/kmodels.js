@@ -26,7 +26,38 @@ const seg = (a, b, r0, r1 = r0) => { const A = new T.Vector3(...a), B = new T.Ve
 const patch = (r, mid, w, t0, t1, n = 10) => new T.SphereGeometry(r, n, 10, Math.PI / 2 - mid - w / 2, w, t0, t1 - t0);
 const dome = (r, t = Math.PI / 2) => new T.SphereGeometry(r, 20, 10, 0, Math.PI * 2, 0, t);
 // The same six heroes as in Adventure, sitting down
-export function driverGeo(ch, ink = false) { // ink: the shape used for the dark outline, without the small face parts
+// The four friends: natural faces, their own hair and jackets
+function friendGeo(ch, ink) {
+  const L = LOOK[ch], q = [], PI = Math.PI, Y = 1.52, add = (...a) => q.push(a), det = (...a) => { if (!ink) q.push(a); }, both = (f) => { f(-1); f(1); }, girl = ch === 7 || ch === 8, S = L.streak;
+  // Jacket with a hem, arms on the wheel, legs
+  add(sph(0.47, 20, 14), L.sleeve, 0, 0.62, 0, 0, 0, 0, 1.06, 1.02, 0.94); add(new T.TorusGeometry(0.4, 0.085, 8, 22), L.cuff, 0, 0.34, 0, PI / 2, 0, 0, 1.06, 0.94, 1); add(sph(0.4, 16, 8), L.pants, 0, 0.24, 0.02, 0, 0, 0, 1.08, 0.5, 1); add(cyl(0.2, 0.24, 0.24, 12), L.skin, 0, 1.06, 0);
+  both((d) => { add(sph(0.18, 12, 8), L.sleeve, d * 0.42, 0.86, 0.02); add(seg([d * 0.44, 0.86, 0.02], [d * 0.53, 0.6, 0.3], 0.15, 0.135), L.sleeve); add(seg([d * 0.53, 0.6, 0.3], [d * 0.31, 0.62, 0.64], 0.135, 0.125), L.sleeve); add(seg([d * 0.35, 0.62, 0.58], [d * 0.3, 0.62, 0.67], 0.15), L.cuff); add(sph(0.14, 12, 9), L.skin, d * 0.26, 0.65, 0.75); if (L.nail) for (let i = 0; i < 3; i++) det(sph(0.04, 8, 6), L.nail, d * (0.16 + i * 0.07), 0.74 - i * 0.015, 0.85); add(seg([d * 0.2, 0.26, 0.05], [d * 0.26, 0.3, 0.6], 0.18, 0.16), L.pants); });
+  // Head, ears, small nose, eyes and strong brows
+  add(sph(0.5, 22, 16), L.skin, 0, Y, 0.02, 0, 0, 0, 0.94, 1.06, 0.94); add(sph(0.095, 12, 8), L.skin, 0, Y - 0.07, 0.49, -0.2, 0, 0, 1.05, 1.15, 1); det(seg([0, Y + 0.09, 0.47], [0, Y - 0.05, 0.53], 0.035, 0.06), L.skin);
+  both((d) => { if (ch !== 7) add(sph(0.12, 10, 8), L.skin, d * 0.475, Y - 0.05, 0, 0, 0, 0, 0.55, 1.15, 0.9); det(sph(0.105, 12, 9), '#ffffff', d * 0.175, Y + 0.07, 0.415, 0, d * 0.2, 0, 1.12, 0.92, 0.5); det(sph(0.068, 10, 8), L.iris, d * 0.165, Y + 0.065, 0.452, 0, 0, 0, 1, 1.05, 0.4); det(sph(0.038, 8, 6), '#120a06', d * 0.162, Y + 0.065, 0.474, 0, 0, 0, 1, 1.1, 0.4); det(sph(0.016, 6, 5), '#ffffff', d * 0.162 + 0.02, Y + 0.09, 0.487);
+    det(box(0.23, girl ? 0.055 : 0.08, 0.06), girl ? '#2a1a12' : L.hair, d * 0.185, Y + 0.22, 0.415, 0, d * 0.32, d * -0.1); if (girl) { det(box(0.22, 0.03, 0.05), '#1a0e08', d * 0.19, Y + 0.155, 0.43, 0, d * 0.3, d * 0.12); det(sph(0.09, 8, 6), '#f08a78', d * 0.29, Y - 0.12, 0.36, 0, d * 0.6, 0, 1, 0.7, 0.3); } });
+  if (!girl) { const k = ch === 9 ? 1.1 : 1; add(sph(0.42, 18, 12), L.hair, 0, Y - 0.27 * k, 0.1, 0, 0, 0, 1.03, 0.82 * k, 0.93); if (ch === 9) add(sph(0.26, 14, 10), L.hair, 0, Y - 0.6, 0.22, 0.3, 0, 0, 1, 0.95, 0.75); both((d) => { add(seg([d * 0.42, Y + 0.16, 0.08], [d * 0.4, Y - 0.3, 0.14], 0.1, 0.12), L.hair); det(seg([0, Y - 0.16, 0.5], [d * 0.21, Y - 0.23, 0.44], 0.05, 0.045), L.hair); }); }
+  // Smiles
+  const my = Y - (girl ? 0.235 : 0.265), mz = girl ? 0.395 : 0.45; if (ch === 9) { det(sph(0.1, 10, 6), '#7c3b30', 0, my, mz + 0.02, 0, 0, 0, 1.2, 0.3, 0.4); } else { det(sph(0.15, 14, 8), girl ? '#c93a52' : '#7a2c26', 0, my, mz, 0.25, 0, 0, 1.15, 0.6, 0.35); det(sph(0.13, 12, 8), '#ffffff', 0, my + 0.012, mz + 0.025, 0.25, 0, 0, 1.08, 0.42, 0.35); }
+  const cap = (r, y, z, t = PI / 2, rx = -0.18) => add(dome(r, t), L.hair, 0, y, z, rx, 0, 0, 0.97, 1.06, 1);
+  if (ch === 6) { // hair swept up and back, charcoal zip jacket over a white tee
+    cap(0.53, Y + 0.08, -0.05, 1.8, -0.42); add(sph(0.43, 20, 14), L.hair, 0, Y + 0.44, 0.05, -0.12, 0, 0, 1.06, 0.62, 1.12); add(sph(0.2, 14, 10), L.hair, 0.12, Y + 0.5, 0.38, -0.3, 0, 0.1, 1.5, 0.9, 0.8);
+    for (let i = -3; i < 4; i++) { let p = null; for (let k = 0; k < 7; k++) { const a = 0.35 + k * 0.34, x = i * 0.115 * (1 - Math.abs(k - 3) * 0.03), n = [x, Y + 0.44 + Math.sin(a) * 0.275 * Math.sqrt(1 - (x / 0.47) ** 2), 0.05 + Math.cos(a) * 0.5 * Math.sqrt(1 - (x / 0.47) ** 2)]; if (p) det(seg(p, n, 0.016), i % 2 ? '#6a574d' : '#3d2f29'); p = n; } }
+    det(patch(0.485, 0, 0.42, 0.5, 1.15), '#f2f2f0', 0, 0.62, 0); det(box(0.03, 0.5, 0.03), '#aeb6ba', 0, 0.56, 0.45, -0.05); both((d) => { add(seg([d * 0.08, 0.98, 0.32], [d * 0.24, 1.12, 0.02], 0.085, 0.1), L.cuff); det(box(0.17, 0.09, 0.03), L.cuff, d * 0.22, 0.76, 0.41, -0.3, d * 0.5); }); }
+  if (ch === 9) { // short crop, cowl-neck hoodie
+    cap(0.515, Y + 0.06, -0.03, 1.72, -0.34); add(new T.TorusGeometry(0.27, 0.12, 10, 20), L.cuff, 0, 1.04, -0.02, PI / 2 + 0.12); add(sph(0.3, 14, 10), L.sleeve, 0, 0.98, -0.34, 0.4, 0, 0, 1.1, 0.9, 0.6); det(box(0.5, 0.2, 0.05), L.cuff, 0, 0.5, 0.42, 0.2); }
+  if (ch === 7) { // cream cap, long wavy hair, gold necklace
+    cap(0.52, Y + 0.02, -0.06, 2.0, -0.3); const C = '#efe6d2'; add(dome(0.545, 1.6), C, 0, Y + 0.17, -0.02, 0.02, 0, 0, 0.98, 0.98, 1); add(sph(0.4, 18, 8), '#e2d6bd', 0, Y + 0.2, 0.52, 0.16, 0, 0, 1.02, 0.12, 0.95); add(sph(0.055, 8, 6), '#d8cbb0', 0, Y + 0.7, -0.02);
+    both((d) => { for (let j = 0; j < 8; j++) { const a = 0.3 + j * 0.31, x = Math.cos(a) * 0.46 * d, z = 0.2 - Math.sin(a) * 0.62 + (j < 2 ? 0.16 - j * 0.06 : 0), cl = j % 3 === 0 ? S : j % 3 === 2 ? '#8a6240' : L.hair, w = j % 3 ? 0.095 : 0.085; let p = [x, Y + 0.12, z]; for (let i = 1; i < 9; i++) { const n = [x * (1.02 + i * 0.022) + Math.sin(i * 1.25 + j * 0.7) * 0.035, Y + 0.12 - i * 0.135, z + (j < 2 ? 0.02 : -0.012) * i + Math.cos(i * 1.25 + j * 0.7) * 0.025]; add(seg(p, n, w, w), cl); add(sph(w * 1.01, 8, 6), cl, ...n); p = n; } } });
+    det(new T.TorusGeometry(0.24, 0.022, 6, 22), '#ffc93d', 0, 0.98, 0.08, PI / 2 - 0.5); det(sph(0.045, 8, 6), '#ffc93d', 0, 0.84, 0.42); }
+  if (ch === 8) { // blonde-streaked ponytail, black sweatshirt with a pink rose
+    const st = (x) => (Math.sin(x * 34 + 0.6) > 0 ? S : L.hair); add(new T.SphereGeometry(0.53, 44, 14, 0, PI * 2, 0, 1.82), st, 0, Y + 0.06, -0.05, -0.4, 0, 0, 0.97, 1.06, 1); add(sph(0.13, 10, 8), '#141217', 0, Y + 0.26, -0.56);
+    for (let j = 0; j < 7; j++) { const a = (j / 6) * PI * 2, r = j < 6 ? 0.085 : 0, cl = j % 2 ? S : j % 3 ? '#8a6240' : L.hair; let p = [Math.cos(a) * 0.04, Y + 0.3 + Math.sin(a) * 0.04, -0.6]; for (let i = 1; i < 9; i++) { const u = i / 8, w = r * Math.sin(0.5 + u * 2.4) * 1.5, n = [Math.cos(a) * w + Math.sin(i * 0.9) * 0.02, Y + 0.3 + Math.sin(u * 3) * 0.1 - u * u * 1.02, -0.62 - Math.sin(u * 2.4) * 0.24 + Math.sin(a) * w]; add(seg(p, n, 0.075, 0.075), cl); add(sph(0.076, 7, 5), cl, ...n); p = n; } }
+    both((d) => { det(sph(0.055, 8, 6), '#e9f4ff', d * 0.5, Y - 0.2, 0.03); }); for (const [r, c, z] of [[0.17, '#a3164a', 0], [0.125, '#ff5a94', 0.02], [0.07, '#ffc0d8', 0.04]]) det(sph(r, 12, 8), c, 0.17, 0.74, 0.4 + z, -0.2, 0.35, 0, 1, 1, 0.35); both((d) => det(sph(0.07, 8, 6), '#3f9a4a', 0.17 + d * 0.17, 0.6, 0.41, 0, 0, d * 0.7, 1.3, 0.6, 0.3)); det(new T.TorusGeometry(0.22, 0.03, 6, 20), L.cuff, 0, 1.02, 0.03, PI / 2 - 0.2); }
+  return merge(q);
+}
+export function driverGeo(ch, ink = false) {
+  if (ch > 5) return friendGeo(ch, ink); // ink: the shape used for the dark outline, without the small face parts
   const L = LOOK[ch], q = [], PI = Math.PI, Y = 1.5, add = (...a) => q.push(a), det = (...a) => { if (!ink) q.push(a); }, both = (f) => { f(-1); f(1); }, body = (g, c) => add(g, c, 0, 0.62, 0, 0, 0, 0, 1.1, 1, 0.95);
   // Round belly, overalls with straps front and back
   body(sph(0.47, 20, 14), L.sleeve);

@@ -40,6 +40,7 @@ export class Player {
     if (this.state === 'bubble') this.stepBubble(inp, env);
     else if (this.state === 'goal' || this.state === 'done') this.stepGoal(env);
     else if (this.state === 'play') this.stepPlay(inp, env);
+    else if (this.state === 'out') this.watch(env);
     this.prevA = inp.a; this.prevB = inp.b;
   }
 
@@ -125,7 +126,7 @@ export class Player {
     // Fire
     if (pressB && this.fireCd === 0 && this.power === 'smoke' && this.rings.length < 3 && !this.mega) {
       this.fireCd = 14;
-      this.rings.push({ x: this.x + this.face * 9, y: this.y - this.h * 0.55, vx: this.face * 3.1, r: 4, life: 74, id: this.t % 1000 });
+      this.rings.push({ x: this.x + this.face * 9, y: this.y - this.h * 0.55, vx: this.face * 3.1, r: 4, life: this.char === 6 ? 108 : 74, id: this.t % 1000 });
       this.puffT = 14;
       env.sfx('ring');
     }
@@ -138,6 +139,7 @@ export class Player {
     if (this.state !== 'play') return;
     this.touchItems(env);
     this.bouncePlayers(env);
+    if (env.elim) { if (this.ground && !this.ridden && env.t % 8 === 0) this.safe = [this.x, this.y]; this.rivals(env); if (this.state !== 'play') return; }
 
     const D = L.def;
     if (D.cp && Math.abs(this.x - D.cp.x) < 12 && this.y > D.cp.y - 60) env.emit('cp');
@@ -241,9 +243,9 @@ export class Player {
   }
 
   touchTiles(env) {
-    const L = env.L;
-    for (let ty = Math.max(0, Math.floor(this.top / TILE)); ty <= Math.min(ROWS - 1, Math.floor((this.y - 1) / TILE)); ty++)
-      for (let tx = Math.floor(this.l / TILE); tx <= Math.floor(this.r / TILE); tx++)
+    const L = env.L, m = this.char === 7 ? 20 : 0; // Sunny pulls coins in
+    for (let ty = Math.max(0, Math.floor((this.top - m) / TILE)); ty <= Math.min(ROWS - 1, Math.floor((this.y - 1 + m) / TILE)); ty++)
+      for (let tx = Math.floor((this.l - m) / TILE); tx <= Math.floor((this.r + m) / TILE); tx++)
         if (L.get(tx, ty) === T.COIN) this.takeCoin(tx, ty, env);
     const f = L.get(Math.floor(this.x / TILE), Math.floor((this.y - 1) / TILE));
     if ((f === T.EMBER && this.y % TILE > 5) || f === T.EMBER_DEEP) {
@@ -340,22 +342,33 @@ export class Player {
     for (let d = 2; d < 40; d += 2) for (const s of [d, -d]) if (!L.rectSolid(this.l + s, this.top, this.r + s, this.y - 1)) { this.x += s; return; }
   }
 
-  hurt(env, why) {
+  // Elimination: other players' rings and gold bands count against you. (Stomps arrive as a message from whoever did the stomping.)
+  rivals(env) {
+    for (const o of env.others) {
+      if (o.state !== 'play' || this.ignore.has('m' + o.pid)) continue; const oh = o.mega ? 50 : o.power === 'small' ? 15 : 26;
+      const ring = (o.rings || []).some((r) => Math.abs(r.x - this.x) < r.r + this.w / 2 && r.y > this.top - r.r && r.y < this.y + r.r), ram = (o.star || o.mega) && this.overlaps(o.x, o.y, o.mega ? 26 : 14, oh);
+      if (ring || ram) { this.ignore.set('m' + o.pid, 40); this.vx += Math.sign(this.x - o.x || 1) * 2; this.hurt(env, ring ? 'ring' : 'ram', o.pid); if (this.state !== 'play') return; }
+    }
+  }
+  // Knocked out: ride along with whoever is still in it
+  watch(env) { const l = env.others.filter((o) => o.state === 'play' || o.state === 'bubble'); let w = l.find((o) => o.pid === this.eye); if (!w) { w = l.sort((a, b) => b.x - a.x)[0]; this.eye = w ? w.pid : -1; } if (w) { this.x = w.x; this.y = w.y; } this.vx = this.vy = 0; }
+
+  hurt(env, why, by) {
     if (this.inv > 0 || this.star > 0 || this.mega > 0 || this.state !== 'play') return;
-    if (this.power === 'small') return this.toBubble(env, why);
+    if (this.power === 'small') return this.toBubble(env, why, by);
     this.power = this.power === 'big' ? 'small' : 'big';
     this.inv = this.char === 3 ? 200 : 120;
     env.sfx('hurt'); env.fx('hurt', this.x, this.y - 10); env.buzz && env.buzz(60);
   }
 
-  toBubble(env, why = 'self') {
-    if (this.state !== 'play') return;
+  toBubble(env, why = 'self', by) {
+    if (this.state !== 'play') return; if (env.elim) this.left--;
     this.state = 'bubble'; this.power = 'small'; this.star = 0; this.mega = 0; this.boost = 0; this.bubbleT = 0; this.pound = 0; this.jet = false;
     this.ridden = null; this.wall = 0;
     this.vx = 0; this.vy = -1.5;
     if (this.y > VH - 20) this.y = VH - 20;
     this.anim = 'bubble';
-    env.sfx('bubble'); env.emit('bubble', why); env.buzz && env.buzz([80, 40, 80]);
+    env.sfx('bubble'); env.emit('bubble', why, by ?? -1); env.buzz && env.buzz([80, 40, 80]);
   }
 
   stepBubble(inp, env) {
@@ -366,9 +379,11 @@ export class Player {
     if (inp.shake) { this.boost = Math.min(4.2, this.boost + 0.9 + inp.shake * 0.5); this.wobbleT = 14; env.sfx('wobble'); }
     if ((inp.a && !this.prevA) || (inp.b && !this.prevB)) { this.boost = Math.min(3, this.boost + 0.55); this.wobbleT = 10; env.sfx('wobble'); }
     if (this.wobbleT > 0) this.wobbleT--;
+    // Elimination: nobody comes to help. Float back to safe ground and pop there, unless that was your last bubble.
+    if (env.elim) { const [sx, sy] = this.safe || [this.x, 80]; this.x += clamp((sx - this.x) * 0.06, -6, 6); this.y += clamp((sy - 16 - this.y) * 0.05, -3, 3); this.pop = (this.bubbleT === 1 ? 0 : this.pop || 0) + 1 + this.boost * 0.7; if (this.left <= 0) { if (this.bubbleT > 70) { this.state = 'out'; env.sfx('pop'); env.fx('pop', this.x, this.y - 8); } } else if (this.pop > 110 && Math.abs(sx - this.x) < 8) { this.x = sx; this.release(env, this.pid); this.power = 'big'; this.headroom(env.L); this.inv = 170; } return; }
     let gx = 0, gy = 0;
     if (best) {
-      const sp = 0.4 + Math.min(2.2, bd / 320) + this.boost;
+      const sp = (0.4 + Math.min(2.2, bd / 320) + this.boost) * (this.char === 9 ? 1.6 : 1);
       const n = Math.max(bd, 1);
       gx = ((best.x - this.x) / n) * sp; gy = ((best.y - 10 - this.y) / n) * sp;
       if (Math.abs(best.x - this.x) > 4) this.face = best.x > this.x ? 1 : -1;

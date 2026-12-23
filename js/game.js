@@ -37,8 +37,8 @@ export class Game {
     this.parts = []; this.bumps = new Map(); this.toasts = []; this.springs = new Map(); this.shake = 0; this.wipe = null; this.ended = null; this.boss = null; this.flash = 0;
     this.evq = []; this.seq = 0; this.lastSnap = performance.now(); this.intro = m.cp || m.late ? 0 : 150; this.spectate = 0;
     this.camX = clamp(m.x - this.vw * 0.4, 0, Math.max(0, this.L.pxw - this.vw));
-    this.active = true; this.env = this.mkEnv();
-    if (m.late) { this.me.toBubble({ ...this.env, sfx() {}, emit() {}, buzz: null }, 'late'); this.me.bubbleT = 20; }
+    this.active = true; this.env = this.mkEnv(); this.elim = !!m.elim; this.outs = new Set(); this.me.left = m.left | 0; if (this.me.char === 8) this.me.power = 'big';
+    if (this.elim) { if (this.me.left <= 0) this.me.state = 'out'; else { this.me.power = 'big'; this.me.inv = 150; } } else if (m.late) { this.me.toBubble({ ...this.env, sfx() {}, emit() {}, buzz: null }, 'late'); this.me.bubbleT = 20; }
     this.io.phase('play', m);
     this.io.music(this.def.theme);
     this.musicNow = this.def.theme;
@@ -47,7 +47,7 @@ export class Game {
   mkEnv() {
     const g = this;
     return {
-      get L() { return g.L; }, get t() { return g.t; }, get enemies() { return g.enemies; }, get items() { return g.items; }, get others() { return g.others; }, get goldTaken() { return g.gold; },
+      get L() { return g.L; }, get t() { return g.t; }, get enemies() { return g.enemies; }, get items() { return g.items; }, get others() { return g.others; }, get goldTaken() { return g.gold; }, get elim() { return g.elim; },
       emit: (...ev) => g.evq.push(ev),
       sfx: (n, a) => g.sfx(n, a),
       buzz: (p) => g.io.buzz(p),
@@ -112,7 +112,7 @@ export class Game {
     this.interpolate();
     if (this.intro > 0) this.intro--;
     if (!this.wipe) this.me.step(inp, this.env); else this.wipe.t++;
-    if (inp.bubble && this.players.length > 1 && this.me.state === 'play' && this.me.ground) this.me.toBubble(this.env);
+    if (inp.bubble && !this.elim && this.players.length > 1 && this.me.state === 'play' && this.me.ground) this.me.toBubble(this.env); this.eye(inp);
 
     // Tell the host
     this.seq++;
@@ -126,6 +126,9 @@ export class Game {
     this.camera();
     this.updateParts();
   }
+
+  // Knocked out: the buttons flick between whoever is still in it
+  eye(inp) { if (this.me.state === 'out' && ((inp.a && !this.pa) || (inp.b && !this.pb))) { const l = this.others.filter((o) => o.state === 'play' || o.state === 'bubble').sort((a, b) => a.pid - b.pid); if (l.length) this.me.eye = (l.find((o) => o.pid > this.me.eye) || l[0]).pid; } this.pa = inp.a; this.pb = inp.b; }
 
   camera() {
     const m = this.me; let fx = m.x, look = m.face * 26 + m.vx * 12;
@@ -191,10 +194,11 @@ export class Game {
       }
       case 'cp': this.cp = true; this.cpT = 40; this.sfx('checkpoint'); this.toast('Checkpoint lit!'); if (this.def.cp) this.burst('flame', this.def.cp.x, this.def.cp.y - 38, 14, 1.6); break;
       case 'gold': { const g = this.def.gold[a]; if (b !== me) { this.gold[a] = 1; this.localFx('goldget', g.x, g.y); this.sfxAt('gold', g.x); } this.toast(`${this.info(b).name} found a Golden Cigar!`, this.info(b).char); break; }
-      case 'bb': if (a !== me) { this.sfx('bubble'); if (b !== 'late') this.toast(`${this.info(a).name} is in a bubble. Go pop it!`, this.info(a).char); } break;
+      case 'bb': if (this.elim) { this.popped(a, c); break; } if (a !== me) { this.sfx('bubble'); if (b !== 'late') this.toast(`${this.info(a).name} is in a bubble. Go pop it!`, this.info(a).char); } break;
       case 'fr': this.toast(b === me ? `You saved ${this.info(a).name}! +1000` : a === me ? `${this.info(b).name} saved you!` : `${this.info(b).name} saved ${this.info(a).name}!`, this.info(b).char); if (a !== me) { const o = this.others.find((p) => p.pid === a); if (o) { this.localFx('pop', o.x, o.y - 8); this.sfxAt('pop', o.x); } } break;
       case 'q': if (c !== me) { const near = Math.abs(a - this.me.x) < 260; if (near) { this.shake = Math.max(this.shake, c === undefined ? 7 : 3); } this.sfxAt('slam', a); this.localFxAt('slam', a, b, near); } break;
-      case 'bo': if (a === me) { this.me.squash = 12; this.sfx('boing'); } break;
+      case 'bo': if (a === me) { this.me.squash = 12; this.sfx('boing'); if (this.elim) this.me.hurt(this.env, 'stomp', b); } break;
+      case 'out': { this.outs.add(a); const n = this.players.length - this.outs.size; this.sfx(a === me ? 'lose' : 'shrink'); this.toast(a === me ? 'You\'re out!' : `${this.info(a).name} is out!`, this.info(a).char); if (n === 2) this.toast('Final two!'); break; }
       case 'k': this.burst('star', a, b - 6, 5, 1.4, { c: '#fff' }); this.sfxAt('kick', a); break;
       case 'p': this.burst('smoke', a, b - 4, 6, 1, { r: 2.4 }); break;
       case 'boss': this.toast('El Cenizo wakes up!'); this.sfx('roar'); this.shake = 9; break;
@@ -203,6 +207,7 @@ export class Game {
       case 'goal': this.toast(a === me ? 'You made it to the lounge!' : `${this.info(a).name} reached the lounge!`, this.info(a).char); if (a !== me) this.sfx('goalfar'); this.burst('star', this.def.goal.x, this.def.goal.y - 40 - b * 9, 20, 2.6, { c: CHARS[this.info(a).char].color, life: 44 }); break;
     }
   }
+  popped(a, by) { const v = this.info(a), k = by >= 0 && by !== a ? this.info(by) : null; this.toast(k ? `${k.name} popped ${v.name}!` : `${v.name} lost a bubble!`, (k || v).char); if (a !== this.pid) this.sfx('bubble'); else this.io.buzz(80); }
   localFxAt(n, x, y, near) { const s = this.shake; this.localFx(n, x, y); this.shake = near ? Math.max(s, 3) : s; }
 }
 const rnd = (n) => (Math.random() * 2 - 1) * n;

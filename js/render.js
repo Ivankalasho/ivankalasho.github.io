@@ -13,7 +13,7 @@ export class Renderer {
   constructor(canvas) { this.cv = canvas; this.ctx = canvas.getContext('2d', { alpha: false }); this.t = 0; this.safe = { l: 0, r: 0 }; this.resize(); }
   resize() {
     const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), dpr = Math.min(devicePixelRatio || 1, 3);
-    const H = Math.min(Math.round(h * dpr), 1000), k = H / h; this.cv.width = Math.round(w * k); this.cv.height = H;
+    const H = Math.min(Math.round(h * dpr), this.cap || 1000), k = H / h; this.cv.width = Math.round(w * k); this.cv.height = H;
     const S = H / VH; if (Math.abs(S - (this.S || 0)) > 0.01) { this.S = S; this.A = new Cache(S); this.chunks = null; this.back = null; }
     this.vw = clamp(this.cv.width / S, 200, 760);
     const probe = getComputedStyle(document.documentElement); const px = (n) => parseFloat(probe.getPropertyValue(n)) || 0; this.safe = { l: (px('--sal') * k) / S, r: (px('--sar') * k) / S };
@@ -71,7 +71,7 @@ export class Renderer {
     for (const e of g.enemies) if (e.type !== ENEMY.WORM && vis(e.x)) drawEnemy(c, A, e);
     // Players
     const all = [...g.others, g.me];
-    for (const p of all) if (vis(p.x, 80)) this.player(c, g, p, p === g.me);
+    for (const p of all) if (vis(p.x, 80) && p.state !== 'out') this.player(c, g, p, p === g.me);
     for (const p of all) for (const r of p.rings) if (vis(r.x)) drawRing(c, r.x, r.y, r.r, r.life === undefined ? 1 : Math.min(1, r.life / 14));
     this.particles(c, g);
     c.restore();
@@ -128,22 +128,28 @@ export class Renderer {
   // ------------------------------------------------------------ heads-up display
   hud(c, g) {
     const vw = this.vw, H = g.hud, l = 12 + this.safe.l, r = vw - 12 - this.safe.r;
-    drawHead(c, this.A, g.info(g.pid).char, l + 5, 19, 1.05); this.txt(`×${Math.max(0, H.lives)}`, l + 15, 18, 13, { align: 'left' });
-    drawCoin(c, this.A, l + 48, 17, 0); this.txt(`×${H.coins}`, l + 56, 18, 13, { align: 'left' });
-    for (let i = 0; i < g.def.gold.length; i++) { const x = r - 40 - (g.def.gold.length - 1 - i) * 21; c.save(); c.translate(x, 16); c.scale(0.62, 0.62); drawGoldCigar(c, this.A, 0, 0, g.gold[i] ? 20 : 30, !g.gold[i]); c.restore(); }
+    drawHead(c, this.A, g.info(g.pid).char, l + 5, 19, 1.05); if (g.elim) this.bubbles(c, l + 21, 18, g.me); else {
+    this.txt(`×${Math.max(0, H.lives)}`, l + 15, 18, 13, { align: 'left' }); drawCoin(c, this.A, l + 48, 17, 0); this.txt(`×${H.coins}`, l + 56, 18, 13, { align: 'left' }); }
+    if (!g.elim) for (let i = 0; i < g.def.gold.length; i++) { const x = r - 40 - (g.def.gold.length - 1 - i) * 21; c.save(); c.translate(x, 16); c.scale(0.62, 0.62); drawGoldCigar(c, this.A, 0, 0, g.gold[i] ? 20 : 30, !g.gold[i]); c.restore(); }
     // Scoreboard chips
-    if (g.players.length > 1 && !g.wipe) { const list = [...g.players].sort((a, b) => (H.scores[b.pid] || 0) - (H.scores[a.pid] || 0)), w = 33, x0 = vw / 2 - (list.length * w) / 2 + 6; list.forEach((p, i) => { const x = x0 + i * w, C = CHARS[p.char], sc = H.scores[p.pid] || 0; rr(c, x - 4, 8, w - 3, 13, 6.5, 'rgba(34,12,6,.62)', p.pid === g.pid ? '#fff' : null, 0.8); this.txt(p.name, x + 11, 26, 6.6, { lw: 1.8, fill: p.pid === g.pid ? '#ffe28a' : '#fff', max: w - 2 }); ell(c, x + 2.4, 14.5, 4, 4, C.color, INK, 0.8); if (i === 0 && sc > 0) poly(c, [[x - 1.6, 10.4], [x - 2.2, 5.2], [x + 0.6, 7.6], [x + 2.4, 4], [x + 4.2, 7.6], [x + 7, 5.2], [x + 6.4, 10.4]], '#ffd34d', INK, 0.7); this.txt(sc >= 10000 ? `${(sc / 1000).toFixed(1)}k` : String(sc), x + 8.4, 15, 8.4, { align: 'left', stroke: null }); }); }
+    if (g.players.length > 1 && !g.wipe) { const who = (p) => (p.pid === g.pid ? g.me : g.others.find((o) => o.pid === p.pid)), val = (p) => (g.elim ? (who(p)?.state === 'out' ? -1 : who(p)?.left ?? 0) : H.scores[p.pid] || 0), list = [...g.players].sort((a, b) => val(b) - val(a)), w = 33, x0 = vw / 2 - (list.length * w) / 2 + 6; list.forEach((p, i) => { const x = x0 + i * w, C = CHARS[p.char], sc = val(p); if (sc < 0) c.globalAlpha = 0.45; rr(c, x - 4, 8, w - 3, 13, 6.5, 'rgba(34,12,6,.62)', p.pid === g.pid ? '#fff' : null, 0.8); this.txt(p.name, x + 11, 26, 6.6, { lw: 1.8, fill: p.pid === g.pid ? '#ffe28a' : '#fff', max: w - 2 }); ell(c, x + 2.4, 14.5, 4, 4, C.color, INK, 0.8); if (i === 0 && sc > 0 && !g.elim) poly(c, [[x - 1.6, 10.4], [x - 2.2, 5.2], [x + 0.6, 7.6], [x + 2.4, 4], [x + 4.2, 7.6], [x + 7, 5.2], [x + 6.4, 10.4]], '#ffd34d', INK, 0.7); this.txt(sc < 0 ? 'out' : sc >= 10000 ? `${(sc / 1000).toFixed(1)}k` : String(sc), x + 8.4, 15, 8.4, { align: 'left', stroke: null }); if (g.elim && sc >= 0) ell(c, x + 18, 14.4, 3.4, 3.4, 'rgba(170,235,255,.5)', '#fff', 1); c.globalAlpha = 1; }); }
     if (g.boss && g.boss.awake && g.boss.hp > 0) { const w = 150, x = vw / 2 - w / 2, y = VH - 17; rr(c, x - 3, y - 3, w + 6, 12, 6, INK); rr(c, x, y, w, 6, 3, '#4a1f18'); rr(c, x, y, Math.max(6, (w * g.boss.hp) / g.boss.max), 6, 3, lg(c, x, 0, x + w, 0, '#ff5a1f', '#ffd05a')); this.txt('El Cenizo', vw / 2, y - 9, 12, { font: F_DISP, fill: '#ffd968' }); }
     if (H.last > 0 && g.me.state !== 'done') { const k = 1 + (H.last <= 5 ? Math.abs(Math.sin(this.t * 0.15)) * 0.2 : 0); this.txt(`Last call! ${H.last}`, vw / 2, 36, 17 * k, { font: F_DISP, fill: H.last <= 5 ? '#ff7a5a' : '#ffd968' }); }
     // Where is everyone?
-    if (g.me.state !== 'done') for (const o of g.others) { const sx = o.x - g.camX; if ((sx > -8 && sx < vw + 8) || o.state === 'done') continue; const left = sx < 0, x = left ? l + 4 : r - 4, y = clamp(o.y - 10, 44, VH - 70), C = CHARS[o.char], bub = o.state === 'bubble', q = bub ? 1 + Math.sin(this.t * 0.2) * 0.14 : 1; c.save(); c.translate(x, y); c.scale(q, q); poly(c, left ? [[-13, 0], [-6, -6], [-6, 6]] : [[13, 0], [6, -6], [6, 6]], C.color, INK, 1); ell(c, 0, 0, 8, 8, bub ? '#d8f4ff' : C.color, INK, 1.2); drawHead(c, this.A, o.char, -0.4, 1.2, 0.86); c.restore(); this.txt(bub ? 'Pop me!' : `${Math.round(Math.abs(o.x - g.me.x) / 16)}m`, x, y + 13.4, 7.2, { fill: bub ? '#d8f4ff' : '#fff', lw: 2 }); }
+    if (g.me.state !== 'done' && g.me.state !== 'out') for (const o of g.others) { const sx = o.x - g.camX; if ((sx > -8 && sx < vw + 8) || o.state === 'done' || o.state === 'out') continue; const left = sx < 0, x = left ? l + 4 : r - 4, y = clamp(o.y - 10, 44, VH - 70), C = CHARS[o.char], bub = o.state === 'bubble', q = bub ? 1 + Math.sin(this.t * 0.2) * 0.14 : 1; c.save(); c.translate(x, y); c.scale(q, q); poly(c, left ? [[-13, 0], [-6, -6], [-6, 6]] : [[13, 0], [6, -6], [6, 6]], C.color, INK, 1); ell(c, 0, 0, 8, 8, bub ? '#d8f4ff' : C.color, INK, 1.2); drawHead(c, this.A, o.char, -0.4, 1.2, 0.86); c.restore(); this.txt(bub && !g.elim ? 'Pop me!' : `${Math.round(Math.abs(o.x - g.me.x) / 16)}m`, x, y + 13.4, 7.2, { fill: bub ? '#d8f4ff' : '#fff', lw: 2 }); }
     g.toasts.forEach((q, i) => { const a = Math.min(1, q.life / 18, (150 - q.life) / 8); c.globalAlpha = a; const y = 54 + i * 17; c.font = `800 10.5px ${F_UI}`; const w = c.measureText(q.txt).width + 18; rr(c, vw / 2 - w / 2, y - 7.6, w, 15.2, 7.6, 'rgba(34,12,6,.8)', q.char !== undefined ? CHARS[q.char].color : '#ffd968', 1.2); this.txt(q.txt, vw / 2, y + 0.4, 10.5, { stroke: null, fill: '#fff6dc' }); c.globalAlpha = 1; });
-    if (g.me.state === 'bubble' && !g.wipe) this.shakeHint(c, g);
+    if (g.elim) this.elimNote(c, g); else if (g.me.state === 'bubble' && !g.wipe) this.shakeHint(c, g);
     if (g.intro > 0) this.introCard(c, g);
     if (g.wipe) this.wipeCard(c, g);
     if (!g.isHost && performance.now() - g.lastSnap > 4000 && !g.ended) this.txt('Waiting for the host\'s phone…', vw / 2, VH / 2, 15, { fill: '#ffd968' });
     if (g.me.power === 'torch' && g.me.state === 'play' && g.me.fuel < 70) { const x = g.me.x - g.camX, y = g.me.y + 5; rr(c, x - 10, y, 20, 3.4, 1.7, INK); rr(c, x - 9.2, y + 0.7, 18.4 * (g.me.fuel / 70), 2, 1, '#4fb4ff'); }
     for (const [k, n, col] of [[g.me.star, 600, '#ffd34d'], [g.me.mega, 480, '#ff7a2a']]) if (k > 0) { rr(c, vw / 2 - 50, 26, 100, 6, 3, INK); rr(c, vw / 2 - 49, 27, 98 * (k / n), 4, 2, col); }
+  }
+  // Elimination: the bubbles you have left, and what just happened to you
+  bubbles(c, x, y, me) { const n = Math.max(0, me.left); for (let i = 0; i < Math.min(6, n); i++) { ell(c, x + i * 12, y, 5, 5, 'rgba(170,235,255,.55)', INK, 2.2); ell(c, x + i * 12, y, 5, 5, null, '#fff', 1.2); ell(c, x - 1.6 + i * 12, y - 1.6, 1.3, 1, '#fff'); } if (n > 6) this.txt(`×${n}`, x + 74, y, 12, { align: 'left' }); if (!n) this.txt('OUT', x - 5, y, 12, { align: 'left', fill: '#ff8a9a' }); }
+  elimNote(c, g) {
+    const vw = this.vw, me = g.me; if (me.state === 'bubble') this.txt(me.left > 0 ? `${me.left} ${me.left === 1 ? 'bubble' : 'bubbles'} left. ${g.motionOk ? 'Shake' : 'Tap'} to pop out faster!` : 'That was your last bubble!', vw / 2, VH - 52, 14, { fill: me.left > 0 ? '#d8f4ff' : '#ff9aa8' });
+    if (me.state === 'out') { const w = g.others.find((o) => o.pid === me.eye); this.txt('You\'re out!', vw / 2, VH - 58, 20, { font: F_DISP, fill: '#ff9aa8' }); if (w) this.txt(`Watching ${g.info(w.pid).name}. Tap a button to switch`, vw / 2, VH - 40, 10); }
   }
   shakeHint(c, g) {
     const vw = this.vw, any = g.others.some((o) => o.state === 'play'), y = g.me.y > 125 ? 106 : VH - 56, w = Math.sin(this.t * 0.55) * 0.3; if (!any) { this.txt('Everyone is in a bubble!', vw / 2, y, 16, { font: F_DISP, fill: '#d8f4ff' }); return; }
@@ -153,7 +159,7 @@ export class Renderer {
   }
   introCard(c, g) {
     const k = g.intro > 125 ? (150 - g.intro) / 25 : g.intro < 25 ? g.intro / 25 : 1, vw = this.vw; c.save(); c.globalAlpha = k; c.translate(vw / 2, 100 + (1 - k) * -30); c.fillStyle = 'rgba(34,12,6,.78)'; c.fillRect(-vw, -34, vw * 2, 66); c.fillStyle = '#ffd968'; c.fillRect(-vw, -34, vw * 2, 1.6); c.fillRect(-vw, 30.4, vw * 2, 1.6);
-    this.txt(g.def.name, 0, -8, 30, { font: F_DISP, fill: '#ffd968' }); this.txt(g.def.blurb, 0, 18, 11.5, { weight: 600, stroke: null, fill: '#ffeccb' }); c.restore();
+    this.txt(g.def.name, 0, -8, 30, { font: F_DISP, fill: '#ffd968' }); this.txt(g.elim ? 'Elimination! Last one floating wins.' : g.def.blurb, 0, 18, 11.5, { weight: 600, stroke: null, fill: '#ffeccb' }); c.restore();
   }
   wipeCard(c, g) {
     const q = g.wipe, vw = this.vw, x = clamp(g.me.x - g.camX, 0, vw), y = g.me.y - 10, R = Math.max(0, 1 - q.t / 45) * vw * 1.1 + (q.t < 46 ? 0 : 0); c.save(); c.beginPath(); c.rect(0, 0, vw, VH); c.arc(x, y, R, 0, 7, true); c.fillStyle = '#1b0a06'; c.fill(); c.restore();
@@ -164,7 +170,7 @@ export class Renderer {
     const vw = this.vw, n = chars.length; chars.forEach((ch, i) => { const x = vw * 0.5 + (i - (n - 1) / 2) * Math.min(50, vw / 8.6), k = (t * 0.017 + i * 0.37) % 3, hop = k < 0.72 ? Math.sin((k / 0.72) * Math.PI) * 34 : 0; ell(c, x, y + 0.5, 9 - hop * 0.12, 1.8, 'rgba(20,4,30,.35)'); drawHero(c, this.A, { x, y: y - hop, face: 1, char: ch, anim: hop > 3 ? (k < 0.36 ? 'jump' : 'fall') : 'run', animT: t + i * 5, power: ['big', 'smoke', 'torch', 'big', 'smoke', 'big'][i % 6] }); });
   }
 }
-const EXTRA_TAG = [3, 3.5, 4, 1.5, 4, 1.5];
+const EXTRA_TAG = [3, 3.5, 4, 1.5, 4, 1.5, 4.5, 3.5, 2.5, 3];
 const pick = (p) => ({ x: p.x, y: p.y, face: p.face, anim: p.anim, animT: p.animT, power: p.power, star: p.star, mega: p.mega, squash: p.squash });
 
 // The title ground scrolls by redrawing a repeating strip, which keeps the start-up cost tiny.

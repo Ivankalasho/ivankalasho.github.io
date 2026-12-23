@@ -1,6 +1,6 @@
 # Stogie Squad
 
-A cigar-island party game for up to 6 phones: a co-op adventure and a kart balloon battle.
+A cigar-island party game for up to 6 phones: a co-op adventure, a giant ocean level, elimination rounds and a kart balloon battle.
 
 **Play: https://ivankalasho.github.io**
 
