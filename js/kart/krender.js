@@ -17,7 +17,7 @@ export class KartRenderer {
   txt(...a) { Renderer.prototype.txt.apply(this, a); }
   resize() {
     const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight); this.r.setPixelRatio(this.ratio); this.r.setSize(w, h, false); this.cam.aspect = w / h; const H = Math.min(Math.round(h * Math.min(devicePixelRatio || 1, 2.5)), 860); this.over.height = H; this.over.width = Math.round((w / h) * H); this.S = H / VH; this.vw = this.over.width / this.S;
-    const p = getComputedStyle(document.documentElement), px = (n) => parseFloat(p.getPropertyValue(n)) || 0; this.safe = { l: (px('--sal') / h) * VH, r: (px('--sar') / h) * VH }; this.pxu = 22 * (VH / Math.max(200, h)) * 2;
+    const p = getComputedStyle(document.documentElement), px = (n) => parseFloat(p.getPropertyValue(n)) || 0; this.safe = { l: (px('--sal') / h) * VH, r: (px('--sar') / h) * VH }; this.px = VH / h; this.pxu = 22 * (VH / Math.max(200, h)) * 2;
   }
   build() {
     const s = this.scene; this.hemi = new T.HemisphereLight(0xffffff, 0x888888, 1.8); this.sun = new T.DirectionalLight(0xffffff, 2); this.sun.position.set(30, 60, 20); s.add(this.hemi, this.sun); this.ink = inkMaterial(); this.lam = new T.MeshLambertMaterial({ vertexColors: true });
@@ -104,7 +104,8 @@ export class KartRenderer {
     // Clock
     if (g.t > 0) { const s = Math.max(0, g.left), low = s <= 20; rr(c, vw / 2 - 23, 5, 46, 18, 9, 'rgba(42,15,8,.8)', '#ffc93d', 1.2); this.txt(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, vw / 2, 14.6, low && t % 40 < 20 ? 14.5 : 13, { font: F_DISP, stroke: null, fill: low ? '#ff8a6a' : '#fff3d6' }); }
     // Map
-    const ms = 56, mx = R - ms - 30, my = 6, k = ms / SIZE; c.save(); c.globalAlpha = 0.86; rr(c, mx - 2, my - 2, ms + 4, ms + 4, 6, INK, '#ffc93d', 1.2); c.beginPath(); c.roundRect(mx, my, ms, ms, 4); c.clip(); c.drawImage(this.mini, mx, my, ms, ms); c.globalAlpha = 1; for (const b of g.boxes) if (b.on) ell(c, mx + b.x * k, my + b.z * k, 1.2, 1.2, '#ffe07a', INK, 0.4); for (const o of g.others) ell(c, mx + o.x * k, my + o.z * k, o.ghost ? 1.8 : 2.7, o.ghost ? 1.8 : 2.7, o.ghost ? '#cfd4e0' : CHARS[o.char].color, '#fff', 0.7); c.translate(mx + me.x * k, my + me.z * k); c.rotate(-me.a + Math.PI); poly(c, [[0, -4.8], [3.4, 3.6], [0, 1.8], [-3.4, 3.6]], '#fff', INK, 1.1); c.restore();
+    const ms = 56, mx = vw - this.safe.r - (document.body.classList.contains('alone') ? 56 : 102) * this.px - ms - 2, // clear of the buttons in the corner
+      my = 6, k = ms / SIZE; c.save(); c.globalAlpha = 0.86; rr(c, mx - 2, my - 2, ms + 4, ms + 4, 6, INK, '#ffc93d', 1.2); c.beginPath(); c.roundRect(mx, my, ms, ms, 4); c.clip(); c.drawImage(this.mini, mx, my, ms, ms); c.globalAlpha = 1; for (const b of g.boxes) if (b.on) ell(c, mx + b.x * k, my + b.z * k, 1.2, 1.2, '#ffe07a', INK, 0.4); for (const o of g.others) ell(c, mx + o.x * k, my + o.z * k, o.ghost ? 1.8 : 2.7, o.ghost ? 1.8 : 2.7, o.ghost ? '#cfd4e0' : CHARS[o.char].color, '#fff', 0.7); c.translate(mx + me.x * k, my + me.z * k); c.rotate(-me.a + Math.PI); poly(c, [[0, -4.8], [3.4, 3.6], [0, 1.8], [-3.4, 3.6]], '#fff', INK, 1.1); c.restore();
     // Warning, shake hint, messages, countdown
     if (g.warn) { const x = clamp(vw / 2 + g.warnX * 7, vw * 0.3, vw * 0.7), y = VH - 27; if (t % 16 < 11) { poly(c, [[x, y - 15], [x + 15, y + 11], [x - 15, y + 11]], '#ffc93d', INK, 2.4); drawKartItem(c, g.warn - 1, x, y + 3, 0.66, t); } }
     if (me.spin > 14) { this.txt(g.motionOk ? 'Shake to recover!' : 'Spun out!', vw / 2, VH * 0.72, 15, { font: F_DISP, fill: '#ffe28a' }); }

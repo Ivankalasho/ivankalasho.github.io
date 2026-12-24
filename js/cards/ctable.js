@@ -1,7 +1,6 @@
 // Con Con on each phone: your hand, the pairs on the table, everybody else, and every card that flies between them.
 import { OPEN, RANKS, isJ, suit, rank, cardName, makeMeld, meldPts, ways, wayKey, hitMeld, hitWays, swapMeld, bestSplit, conCon } from './rules.js';
 import { deckSheets, place, placeAs, drawFelt } from './cart.js';
-import { PHRASES } from './cworld.js';
 import { CHARS } from '../const.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mk = (tag, cls = '', txt = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== '') e.textContent = txt; return e; };
 const bySuit = (a, b) => isJ(a) - isJ(b) || [0, 1, 2, 3].indexOf(suit(a)) - suit(b) || rank(a) - rank(b), WORD = { 1: 'Ace', 11: 'Jack', 12: 'Queen', 13: 'King', 14: 'Ace' }, SUIT = ['spades', 'hearts', 'clubs', 'diamonds'], setId = (g) => [...g].sort((a, b) => a - b).join(), faceAt = (q, i) => q.u[i] * 13 + ((q.r[i] - 1) % 13), byRank = (a, b) => isJ(a) - isJ(b) || rank(a) - rank(b) || suit(a) - suit(b);
@@ -11,7 +10,9 @@ export class CardTable {
   constructor(root, io) {
     this.io = io; this.root = root; this.active = false; this.els = new Map(); this.order = []; this.sel = new Set(); this.sets = []; this.picks = new Map(); this.sort = 'suit'; this.pos = {}; this.drag = null; this.busy = 0; this.seen = 0;
     const q = (s) => root.querySelector(s); this.felt = q('#c-felt'); this.box = q('#c-cards'); this.strip = q('#c-seats'); this.hint = q('#c-hint'); this.chips = q('#c-chips'); this.main = q('#c-main'); this.tools = q('#c-tools'); this.deckN = q('#c-deckn'); this.marks = q('#c-marks'); this.score = q('#c-score');
-    this.tools.append(this.tool('Sort', () => this.resort()), this.tool('Find pairs', () => this.find())); q('#c-menu').onclick = () => { io.sfx('tap'); io.menu(); }; q('#c-say').onclick = () => { io.sfx('tap'); this.phrases(); }; q('#c-pts').onclick = () => { io.sfx('tap'); this.scores(); };
+    this.tools.append(this.tool('Sort', () => this.resort()), this.tool('Find pairs', () => this.find())); q('#c-menu').onclick = () => { io.sfx('tap'); io.menu(); }; q('#c-pts').onclick = () => { io.sfx('tap'); this.scores(); };
+    // A tap on a card is only ever that: without this the phone also clicks whatever button shows up under the finger
+    root.addEventListener('touchend', (e) => { if (e.target.closest('.cd') && e.cancelable) e.preventDefault(); }, { passive: false });
     root.addEventListener('pointerdown', (e) => this.down(e)); root.addEventListener('pointermove', (e) => this.move(e)); for (const n of ['pointerup', 'pointercancel']) root.addEventListener(n, (e) => this.up(e, n === 'pointercancel')); addEventListener('resize', () => { if (this.active) this.resize(); });
   }
   tool(t, fn, cls = '') { const b = mk('button', 'cb ' + cls, t); b.onclick = () => fn(); return b; }
@@ -35,7 +36,7 @@ export class CardTable {
       case 'disc': io.sfx('slap'); this.from.disc = [i, a]; break; case 'down': io.sfx('item'); this.from.meld = i; if (!me) say(`Down with ${a}!`, true); break; case 'more': io.sfx('checkpoint'); this.from.meld = i; if (!me) say('More pairs!'); break; case 'hit': io.sfx('coin'); this.from.meld = i; if (!me) say('Hit!'); break;
       case 'swap': io.sfx('joker'); this.from.meld = i; if (!me) say('Got the joker!', true); break; case 'joker': io.sfx('joker'); if (!me) say(a > 1 ? `I have ${a} jokers!` : 'Joker!', true); break; case 'con': io.sfx('roar'); io.buzz([60, 60, 120]); say('Going for CON CON!', true); break;
       case 'kill': io.sfx('burn'); (this.from.kill ||= []).push([i, a]); io.note(`All four suits! The ${WORD[rank(a[0])] || RANKS[rank(a[0])]}s go in the throw pile.`); break;
-      case 'say': io.sfx('tap'); say(PHRASES[a], true); if (a === 0 && m.t === m.i && !me) io.buzz([50, 50, 50]); break; case 'shuf': io.sfx('deal'); io.note('Out of cards, so the pile was shuffled.'); break; case 'gone': io.note(`${this.who(i)} dropped out. The computer plays for them until they're back.`); break; case 'back': io.note(`${this.who(i)} is back!`); break;
+      case 'shuf': io.sfx('deal'); io.note('Out of cards, so the pile was shuffled.'); break; case 'gone': io.note(`${this.who(i)} dropped out. The computer plays for them until they're back.`); break; case 'back': io.note(`${this.who(i)} is back!`); break;
       case 'win': io.sfx(i === m.i ? 'win' : 'goal'); if (i >= 0) { say(a ? 'CON CON!!!' : i === m.i ? 'You won it!' : 'I\'m out!', true); if (i === m.i) io.buzz([60, 40, 60, 40, 160]); } break;
     }
   }
@@ -46,6 +47,8 @@ export class CardTable {
     const top = st + clamp(H * 0.145, 44, 58), hh = clamp(H * 0.31, 78, 190), hw = hh * 0.7, col = clamp(W * 0.155, 104, 150), P = this.pos = { W, H, l: sl, r: W - sr, t: top, b: H - sb, hh, hw, hy: H - sb - hh, hr: W - sr - col - 10, col }; const ph = clamp(H * 0.235, 62, 100); Object.assign(P, { ph, pw: ph * 0.7, py: top + 10, hintY: P.hy - 45 }); P.mx = P.l + P.pw * 2 + 30; P.my = top + 8; P.mw = P.r - P.mx; P.mh = P.hintY - P.my - 2;
     const s = this.root.style; for (const [k, v] of Object.entries({ st, sl, sr, top: top - st, hint: P.hintY, col, hy: P.hy, hh, px: P.l, py: P.py, pw: P.pw, ph })) s.setProperty('--' + k, v + 'px'); this.draw(true);
   }
+  // Where a chat bubble should come from
+  seat(pid) { const i = this.m ? this.m.s.findIndex((s) => s.p === pid) : -1; return i < 0 ? null : this.seatAt(i); }
   seatAt(i) { if (i === this.m.i || i < 0) return { x: (this.pos.l + this.pos.hr) / 2, y: this.pos.hy + this.pos.hh * 0.6 }; const e = this.strip.querySelector(`[data-i="${i}"] canvas`); if (!e) return { x: this.pos.W / 2, y: 20 }; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
   clear() { for (const e of this.els.values()) e.remove(); this.els.clear(); this.marks.textContent = ''; }
 
@@ -75,7 +78,7 @@ export class CardTable {
   fly(a, b, wait = 0) { const P = this.pos, e = mk('div', 'cd fly'); e.style.cssText = `width:${P.pw}px;height:${P.ph}px;z-index:500;transform:translate3d(${a.x - P.pw / 2}px,${a.y - P.ph / 2}px,0)`; e.style.backgroundPosition = place(null); this.box.append(e); setTimeout(() => { e.style.transform = `translate3d(${b.x - P.pw / 2}px,${b.y - P.ph / 2}px,0) scale(.35) rotate(-25deg)`; e.style.opacity = 0.2; }, wait + 20); setTimeout(() => e.remove(), wait + 420); }
 
   seats(m) {
-    const key = m.s.map((s) => s.p + s.n + s.ch).join() + m.i; if (this.built !== key) { this.built = key; this.strip.textContent = ''; const n = m.s.length, from = Math.max(0, m.i), l = []; for (let k = 1; k <= n; k++) { const i = (from + k) % n; if (i !== m.i) l.unshift(i); } for (const i of l) { const s = m.s[i], d = mk('button', 'st'), cv = mk('canvas'), t = mk('span'); d.dataset.i = i; this.io.bust(cv, s.ch); d.style.setProperty('--c', CHARS[s.ch].color); t.append(mk('b', '', s.n), mk('small')); d.append(cv, t, mk('i'), mk('em')); d.onclick = () => { if (this.m.t === i && this.m.ph !== 'score') this.io.send({ k: 'Ca', run: m.run, a: 'say', n: 0 }); else this.scores(); }; this.strip.append(d); } this.strip.classList.toggle('roomy', l.length < 4); }
+    const key = m.s.map((s) => s.p + s.n + s.ch).join() + m.i; if (this.built !== key) { this.built = key; this.strip.textContent = ''; const n = m.s.length, from = Math.max(0, m.i), l = []; for (let k = 1; k <= n; k++) { const i = (from + k) % n; if (i !== m.i) l.unshift(i); } for (const i of l) { const s = m.s[i], d = mk('button', 'st'), cv = mk('canvas'), t = mk('span'); d.dataset.i = i; this.io.bust(cv, s.ch); d.style.setProperty('--c', CHARS[s.ch].color); t.append(mk('b', '', s.n), mk('small')); d.append(cv, t, mk('i'), mk('em')); d.onclick = () => this.scores(); this.strip.append(d); } this.strip.classList.toggle('roomy', l.length < 4); }
     // Tight tiles show the score, and turn green for down
     const slim = this.strip.firstChild?.offsetWidth < 108; for (const d of this.strip.children) { const i = +d.dataset.i, s = m.s[i]; d.classList.toggle('on', m.t === i && m.ph !== 'score'); d.classList.toggle('dn', !!s.d); d.classList.toggle('gone', s.g); d.classList.toggle('con', s.k); d.querySelector('small').textContent = s.k ? 'Con Con!' : slim ? `${String(s.x).replace('-', '−')} pts` : s.d ? `Down ${s.d}` : 'Not down'; d.querySelector('em').textContent = s.c; d.querySelector('i').textContent = String(s.x).replace('-', '−'); }
     this.root.querySelector('#c-pts').textContent = this.me ? `${String(this.me.x).replace('-', '−')} pts` : 'Scores'; this.root.querySelector('#c-round').textContent = `Game ${m.r} of ${m.R}`;
@@ -119,7 +122,6 @@ export class CardTable {
     this.io.sfx('checkpoint'); this.picks.clear(); this.sets = b.melds.map((q) => q.c); this.order.sort(this.sort === 'suit' ? bySuit : byRank); this.draw();
   }
   askCon() { this.io.sheet((b, btn) => { b.append(mk('h2', '', 'Go for Con Con?')); b.append(mk('p', '', 'You need 10 cards in a row in one suit, plus one more pair, plus a card to throw away. Until you have it, you can\'t put any pairs down. You can take any card the last player throws, and hit the table once.'), mk('p', '', 'Make it and you get your X, and everybody else gets 100, even if they went down. Miss it and you get 100. You can\'t change your mind.')); const r = mk('div', 'row'); r.append(btn('Go for it!', '', () => { this.io.close(); this.act('con'); }), btn('Not now', 'ghost', () => this.io.close())); b.append(r); }); }
-  phrases() { this.io.sheet((b, btn) => { b.append(mk('h2', '', 'Say something')); const r = mk('div', 'row'); PHRASES.forEach((t, n) => r.append(btn(t, n % 2 ? 'gold' : '', () => { this.io.close(); this.io.send({ k: 'Ca', run: this.m.run, a: 'say', n }); }))); b.append(r); }); }
 
   // ------------------------------------------------------------ fingers
   tapPile(where) {

@@ -1,0 +1,34 @@
+// The host sets up a night of Pusoy: what a line pays, what everybody starts with, and the jackpot.
+import { LINES, money, cents } from './poker.js';
+import { SEATS } from './pworld.js';
+import { cardPicker, colName } from './ptable.js';
+import { chip } from './chips.js';
+import { CHARS } from '../const.js';
+
+const STEPS = [25, 50, 100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000, 200000, 500000, 1000000];
+let S = null;
+const load = (get) => { S = { vals: [2500, 2500, 2500], split: false, start: 50000, mode: 'none', ante: 1000, seed: 1000, col: { r: 1, red: true } }; try { const q = JSON.parse(get('pusoy')); if (q && Array.isArray(q.vals) && q.vals.length === 3 && [...q.vals, q.start, q.ante, q.seed].every((v) => Number.isInteger(v) && v >= 0) && ['none', 'sweep', 'color'].includes(q.mode) && q.col?.r >= 1 && q.col.r <= 13) S = { ...S, ...q }; } catch { /* first time */ } };
+
+// io: { host(), sheet(build), close(), sfx, bust, get, set, go(options) }
+export function pusoySetup(io, el) {
+  const H = io.host(); if (!H) return; if (!S) load(io.get); if (H.slots.size < 2) while (H.slots.size < SEATS) H.addBot(); const all = [...H.slots.values()], own = new Map(), out = new Set(all.slice(SEATS).map((s) => s.pid));
+  io.sheet((b) => {
+    b.classList.add('pset'); const tapped = (fn) => () => { io.sfx('tap'); fn(); };
+    // A box you type money into. It always shows a dollar sign and never keeps nonsense.
+    const cash = (get, set, label, min = 0) => { const n = el('input', '', 'num wide'); n.type = 'text'; n.inputMode = 'decimal'; n.autocomplete = 'off'; n.maxLength = 10; n.enterKeyHint = 'done'; n.setAttribute('aria-label', label); n.show = () => { n.value = money(get()); }; n.onfocus = () => { n.value = get() ? String(get() / 100) : ''; n.select(); }; n.oninput = () => { n.value = n.value.replace(/[^\d.,$]/g, ''); }; n.keep = () => { const v = cents(n.value); if (v !== null && v >= min) set(v); n.show(); draw(); }; n.onblur = n.keep; n.onkeydown = (e) => { if (e.key === 'Enter') n.blur(); }; n.show(); return n; };
+    const box = (t, sub, ...k) => { const r = el('div', '', 'numrow'), s = el('span', t); if (sub) s.append(el('small', sub)); r.append(s, ...k); return r; }, step = (sign, get, set, label) => { const q = el('button', sign > 0 ? '+' : '−', 'step'); q.setAttribute('aria-label', label); q.onclick = tapped(() => { const v = get(), l = sign > 0 ? STEPS.find((x) => x > v) : [...STEPS].reverse().find((x) => x < v); if (l) set(l); draw(); }); return q; };
+    // Lines
+    const one = cash(() => S.vals[0], (v) => { S.vals = [v, v, v]; }, 'What each line pays', 1), setAll = (v) => { S.vals = [v, v, v]; }, pic = el('span', '', 'pic'), r1 = box('Each line pays', '', step(-1, () => S.vals[0], setAll, 'Less'), one, step(1, () => S.vals[0], setAll, 'More'), pic), three = el('div', '', 'three'), each = LINES.map((t, k) => { const n = cash(() => S.vals[k], (v) => { S.vals[k] = v; }, `What the ${t.toLowerCase()} line pays`), d = el('label', '', ''); d.append(el('span', t), n); three.append(d); return n; }), sw = el('button', '', 'link lite'); sw.onclick = tapped(() => { S.split = !S.split; if (!S.split) setAll(S.vals[2]); draw(); });
+    // People
+    const st = cash(() => S.start, (v) => { S.start = v; own.clear(); }, 'What everybody starts with'), r2 = box('Everyone starts with', '', st, el('small', 'or type it for each person')), ppl = el('div', '', 'ppl'), cards = all.map((s) => { const d = el('div', '', 'pp'), cv = document.createElement('canvas'), n = cash(() => own.get(s.pid) ?? S.start, (v) => { if (v === S.start) own.delete(s.pid); else own.set(s.pid, v); }, `What ${s.name} starts with`), hd = el(all.length > SEATS ? 'button' : 'div', '', 'hd'); io.bust(cv, s.char); d.style.setProperty('--c', CHARS[s.char].color); hd.append(cv, el('b', s.name)); if (all.length > SEATS) hd.onclick = tapped(() => { if (out.has(s.pid)) { if (all.length - out.size < SEATS) out.delete(s.pid); } else if (all.length - out.size > 2) out.add(s.pid); draw(); }); d.append(hd, n, el('em', 'Watching')); ppl.append(d); return [d, n, s.pid]; });
+    // Jackpot
+    const modes = el('div', '', 'seg'), opts = [['none', 'No jackpot'], ['sweep', 'Sweep pot'], ['color', 'Color cards']].map(([k, t]) => { const q = el('button', t); q.dataset.m = k; q.onclick = tapped(() => { S.mode = k; draw(); }); modes.append(q); return q; }), what = el('p', '', 'say'), jk = el('div', '', 'duo'), ante = cash(() => S.ante, (v) => { S.ante = v; }, 'What each person puts in every hand'), seed = cash(() => S.seed, (v) => { S.seed = v; }, 'What each person puts in to start a pot'), colr = cardPicker(S.col, io.sfx); jk.append(box('Each person puts in, every hand', '', ante), box('Extra from each person to start a pot', '', seed));
+    const g = el('div', '', 'gobar stick'), say = el('p', '', 'say'), go = el('button', 'Deal!', 'btn'); go.id = 'ps-go'; g.append(say, go);
+    const draw = () => {
+      one.show(); each.forEach((n) => n.show()); st.show(); r1.hidden = S.split; three.hidden = !S.split; sw.textContent = S.split ? 'Same for every line' : 'Different for each line'; if (pic.dataset.v !== String(S.vals[0])) { pic.dataset.v = S.vals[0]; pic.textContent = ''; pic.append(chip(S.vals[0])); } for (const [d, n, pid] of cards) { const o = out.has(pid); d.classList.toggle('out', o); n.hidden = o; n.show(); }
+      for (const q of opts) q.classList.toggle('on', q.dataset.m === S.mode); what.textContent = S.mode === 'sweep' ? 'Everybody puts money in each hand. Win all three lines and the whole pot is yours. Win a line with a straight flush and you get half.' : S.mode === 'color' ? `Whoever has both ${colName(S.col)} wins the pot and picks the next cards.` : 'Just the lines. A sweep still pays double.'; jk.hidden = S.mode === 'none'; colr.hidden = S.mode !== 'color'; const n = all.length - out.size, first = (S.ante + S.seed) * n; say.textContent = `${n} players. ${S.split ? 'Lose a line, pay whoever won it.' : `Lose a line, pay ${money(S.vals[0])} to whoever won it.`}${S.mode === 'none' ? '' : ` The first pot is ${money(first)}.`}`;
+    };
+    colr.addEventListener('click', draw); go.onclick = () => { const a = document.activeElement; if (a?.keep) a.keep(); io.set('pusoy', JSON.stringify(S)); b.classList.remove('pset'); io.go({ vals: S.vals, mode: S.mode, ante: S.ante, seed: S.seed, col: S.col, start: S.start, out: [...out], seats: all.filter((s) => !out.has(s.pid)).map((s) => ({ pid: s.pid, start: own.get(s.pid) ?? S.start })) }); };
+    const duo = el('div', '', 'duo'), left = el('div'); left.append(r1, three, sw); duo.append(left, r2); draw(); b.append(el('h2', 'Pusoy'), duo, ppl); if (all.length > SEATS) b.append(el('p', 'Four can play at once. Tap a face to swap who sits out.', 'say')); b.append(el('h3', 'Jackpot'), modes, what, jk, colr, g);
+  });
+}

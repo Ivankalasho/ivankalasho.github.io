@@ -10,17 +10,16 @@ export class Input {
     for (const k of ['a', 'b']) { const el = root.querySelector('#btn-' + k), ids = new Set(); const set = () => { this.btn[k] = ids.size > 0; el.classList.toggle('down', ids.size > 0); }; el.addEventListener('pointerdown', (e) => { e.preventDefault(); ids.add(e.pointerId); try { el.setPointerCapture(e.pointerId); } catch { /* finger already lifted */ } set(); }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, (e) => { ids.delete(e.pointerId); set(); }); }
     addEventListener('keydown', (e) => { if (e.repeat) return; this.keys.add(e.code); if (/^(Arrow|Space)/.test(e.code) && !root.hidden) e.preventDefault(); if (e.code === 'KeyQ') this.shakeN++; }); addEventListener('keyup', (e) => this.keys.delete(e.code)); addEventListener('blur', () => { this.keys.clear(); rel(); });
   }
-  // Ask for motion access from a tap (iPhones insist on that).
-  async askMotion() {
-    if (this.motionOk || this.asked) return this.motionOk; const D = window.DeviceMotionEvent; if (!D) return false;
-    try { if (D.requestPermission && (await D.requestPermission()) !== 'granted') return false; if (window.DeviceOrientationEvent?.requestPermission) DeviceOrientationEvent.requestPermission().catch(() => {}); } catch { return false; }
-    this.asked = true; let px = null, hot = 0;
+  // Shaking and tilting, only on phones that give it without a question. iPhones would put up a permission box, so there it is
+  // never used and never asked for: tapping Jump does the same thing.
+  motion() {
+    const D = window.DeviceMotionEvent; if (!D || D.requestPermission || !matchMedia('(pointer: coarse)').matches) return; let px = null, hot = 0;
     addEventListener('devicemotion', (e) => {
-      const a = e.accelerationIncludingGravity; if (!a || a.x === null) return; this.motionOk = true;
+      const a = e.accelerationIncludingGravity; if (!a || a.x === null) { this.motionOk = false; return; } this.motionOk = true;
       // Tilt: which way the phone leans, whichever side it is held on
       const ang = (screen.orientation && screen.orientation.angle) ?? window.orientation ?? 90, ios = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? -1 : 1; const lean = (ang === 90 ? a.y : ang === 270 || ang === -90 ? -a.y : -a.x) * ios; this.tilt = this.tilt * 0.75 + Math.max(-1, Math.min(1, lean / 4.2)) * 0.25;
       const now = performance.now(); if (px) { const j = Math.abs(a.x - px.x) + Math.abs(a.y - px.y) + Math.abs(a.z - px.z), dt = Math.max(8, now - px.t); hot = hot * 0.6 + (j / dt) * 16; if (hot > 15 && now > this.deadUntil) { this.deadUntil = now + 130; this.shakeN = Math.min(3, this.shakeN + 1); this.shakePow = Math.min(2, hot / 26); hot = 0; } } px = { x: a.x, y: a.y, z: a.z, t: now };
-    }); return true;
+    });
   }
   read() {
     const k = this.keys, s = this.stick, has = (...c) => c.some((x) => k.has(x)); const dead = 0.24; let ax = s.id !== null ? s.dx : 0, ay = s.id !== null ? s.dy : 0, a = this.btn.a, b = this.btn.b;

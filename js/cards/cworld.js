@@ -2,7 +2,6 @@
 import { HAND, OPEN, WIN, OUT, isJ, newDeck, shuffle, meldPts, ways, wayKey, isKilled, hitWays, swapMeld, conCon, handCost, cardName } from './rules.js';
 import { think } from './cbot.js';
 
-export const PHRASES = ['Yalla!', 'Shaku maku?', 'Habibi!', 'Khosh!', 'Wallah?!', 'Hahaha!'];
 const ids = (a, n = 15) => Array.isArray(a) && a.length <= n && a.every((c) => Number.isInteger(c)) && new Set(a).size === a.length;
 
 export class CardMatch {
@@ -37,7 +36,6 @@ export class CardMatch {
   // Does the move, or returns why not.
   act(i, m) {
     const s = this.seats[i], a = m.a; if (!s) return 'Not at the table';
-    if (a === 'say') { const n = m.n | 0; if (!PHRASES[n]) return 'No'; const t = this.clock || 0; if (t - (s.saidAt ?? -99) < 45) return null; s.saidAt = t; this.fx.push(['say', i, n]); this.push(); return null; }
     if (this.phase === 'score') return 'The round is over'; if (this.turn !== i) return 'Wait for your turn';
     const has = (c) => s.hand.includes(c), take = (l) => { s.hand = s.hand.filter((c) => !l.includes(c)); if (l.includes(this.took)) this.took = null; }, find = () => this.melds.find((q) => q.id === m.m);
     switch (a) {

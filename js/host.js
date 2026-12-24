@@ -11,12 +11,13 @@ import { packPlayer, unpackPlayer } from './wire.js';
 import { KartMatch } from './kart/kworld.js';
 import { ARENAS } from './kart/arenas.js';
 import { CardMatch } from './cards/cworld.js';
+import { PusoyMatch } from './cards/pworld.js';
 
 const SAVE = 'stogie-squad-progress';
 const newStats = () => ({ score: 0, coins: 0, kills: 0, rescues: 0, bubbles: 0, order: 0, height: -1 });
 
 export class Host {
-  constructor(code = null) { this.past = new Map();
+  constructor(code = null) { this.past = new Map(); this.talk = []; this.said = 0;
     this.code = code;
     this.slots = new Map();
     this.phase = 'lobby'; this.sel = 0; this.run = 0; this.frame = 0; this.fxq = [];
@@ -40,16 +41,16 @@ export class Host {
         const uid = typeof m.uid === 'string' ? m.uid.slice(0, 20) : '', old = uid && [...this.slots.values()].find((s) => s.uid === uid && s.link && !s.link.local);
         let pid;
         if (old) { // same phone, new connection: step back into the same place, score and balloons included
-          const dead = old.link; dead.onmsg = dead.onclose = () => {}; dead.close(); slot = old; pid = old.pid; old.link = link; old.name = cleanName(m.name); old.seen = this.clock || 0;
+          const dead = old.link; dead.onmsg = dead.onclose = () => {}; dead.close(); slot = old; pid = old.pid; old.link = link; old.name = this.freeName(m.name, old); old.seen = this.clock || 0;
         } else {
           pid = this.freePid();
           if (pid < 0) { const b = [...this.slots.values()].find((s) => s.bot); if (b) { this.drop(b.pid, true); pid = this.freePid(); } }
           if (pid < 0) { link.send({ k: 'full' }); setTimeout(() => link.close(), 400); return; }
-          slot = this.addSlot({ pid, name: cleanName(m.name), char: this.freeChar(m.char | 0), link, uid });
+          slot = this.addSlot({ pid, name: this.freeName(m.name), char: this.freeChar(m.char | 0), link, uid });
           const was = uid && this.phase === 'play' && this.past.get(uid); if (was) { slot.stats = was.stats; slot.left = was.left; slot.wins = was.wins; }
         }
         link.send({ k: 'welcome', pid, code: this.code });
-        this.sendLobby(); this.sendMap(link);
+        this.sendLobby(); this.sendMap(link); if (this.talk.length) link.send({ k: 'chats', l: this.talk });
         if (this.phase === 'play') this.sendStart(slot, true);
         else if (this.phase === 'arena') link.send({ k: 'Ka' });
         else if (this.phase === 'kart') { this.km.enter(slot, slot.pid, true); this.km.check(); }
@@ -72,19 +73,27 @@ export class Host {
   }
   removeBot() { const b = [...this.slots.values()].reverse().find((s) => s.bot); if (b && !this.busy) this.drop(b.pid); }
 
+  // Somebody typed something: everybody gets it, and people who join later can read back
+  chat(s, t) {
+    if (typeof t !== 'string') return; const now = Date.now(), text = [...t.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 200).join(''); if (!text) return;
+    s.talk = (s.talk || []).filter((q) => now - q < 8000); if (s.talk.length >= 10) return; s.talk.push(now); const m = { id: ++this.said, p: s.pid, n: s.name, c: s.char, t: text }; this.talk.push(m); if (this.talk.length > 60) this.talk.shift(); this.all({ k: 'chat', ...m });
+  }
   onClient(s, m) {
     s.seen = this.clock || 0;
-    if (m.k === 'Ca') { if (this.cm) this.cm.client(s, m); return; }
+    if (m.k === 'say') { this.chat(s, m.t); return; }
+    if (m.k === 'Ca' || m.k === 'Pa') { if (this.cm) this.cm.client(s, m); return; }
     if (m.k === 'Kp' || m.k === 'Ke') { if (this.km) this.km.client(s, m); return; }
     if (m.k === 'p' && m.run === this.run && this.phase === 'play') { const u = unpackPlayer(m.s, this.sea && unpack2); if (u) { u.pid = s.pid; m.s[0] = s.pid; if (!(m.q < s.q)) { s.q = m.q; s.ps = u; s.raw = m.s; if (this.rules.elim) s.left = u.left; } } }
     else if (m.k === 'e' && m.run === this.run && this.phase === 'play' && Array.isArray(m.e)) { for (const ev of m.e.slice(0, 40)) if (Array.isArray(ev)) this.world.event(s.pid, ev); }
     else if (m.k === 'char' && !this.busy) { const c = m.char | 0; if (![...this.slots.values()].some((o) => o !== s && o.char === c && !o.bot) && c >= 0 && c < CHARS.length) { const b = [...this.slots.values()].find((o) => o.bot && o.char === c); const old = s.char; s.char = c; if (b) { b.char = old; b.name = CHARS[old].name; b.bot.p.char = old; } this.sendLobby(); } }
-    else if (m.k === 'name') { s.name = cleanName(m.name); this.sendLobby(); }
+    else if (m.k === 'name') { s.name = this.freeName(m.name, s); this.sendLobby(); }
   }
 
   bye() { for (const s of this.slots.values()) if (s.link && !s.link.local) s.link.send({ k: 'bye' }); }
   all(m) { for (const s of this.slots.values()) if (s.link) s.link.send(m); }
   allFast(m) { for (const s of this.slots.values()) if (s.link) s.link.sendFast(m); }
+  // Two friends called Ali: the second one shows as Ali 2, so scores and money are never mixed up
+  freeName(n, me) { const c = cleanName(n), taken = (t) => [...this.slots.values()].some((s) => s !== me && !s.bot && s.name.toLowerCase() === t.toLowerCase()); let t = c; for (let i = 2; taken(t); i++) t = `${c.slice(0, 8).trim()} ${i}`; return t; }
   sendLobby() { this.all({ k: 'lobby', phase: this.phase, code: this.code, ps: [...this.slots.values()].map((s) => ({ pid: s.pid, name: s.name, char: s.char, bot: !!s.bot })) }); }
   mapMsg() { return { k: 'map', phase: this.phase, sel: this.sel, unlocked: this.progress.unlocked, gold: this.progress.gold, lives: this.lives, coins: this.coins }; }
   sendMap(link) { if (link) link.send(this.mapMsg()); else this.all(this.mapMsg()); }
@@ -92,6 +101,8 @@ export class Host {
   // ------------------------------------------------------------ flow
   // o: { rounds }. Con Con needs at least two at the table.
   playCards(o) { if (this.busy) return; if (this.slots.size < 2) while (this.slots.size < 4) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new CardMatch(this, o); }
+  // Pusoy: up to four play, for whatever the host set. See PusoyMatch for the options.
+  playPusoy(o) { if (this.busy) return; while (this.slots.size < 2) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new PusoyMatch(this, o); }
   openArenas() { this.world = null; this.km = null; this.cm = null; this.phase = 'arena'; this.sendLobby(); this.all({ k: 'Ka' }); }
   playKart(i) { if (this.phase !== 'arena' || !ARENAS[i]) return; while (this.slots.size < 2) this.addBot(); this.phase = 'kart'; this.km = new KartMatch(this, i); }
   openMap() { this.world = null; this.km = null; this.cm = null; this.phase = 'map'; this.sendLobby(); this.sendMap(); }
