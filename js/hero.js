@@ -75,6 +75,7 @@ function pose(o, t, T) {
     case 'dash': P.ff = [0.9, 0.2 + s(T * 0.9) * 1.2]; P.bf = [-1.1, 0.2 - s(T * 0.9) * 1.2]; P.fh = [3.6, -27]; P.bh = [-1.4, -26.4]; break;
     case 'sit': P.ff = [6.4, -4.6]; P.bf = [5.2, -3.8]; P.fh = [9.6, -14.6]; P.bh = [8.4, -14]; P.lean = 0.2; P.bob = -2.4; break;
     case 'surf': P.ff = [5.4, -1.1]; P.bf = [-5.6, -1.1]; P.fh = [9.4, -15.4 + s(T * 0.1) * 1.4]; P.bh = [-9, -15.8 - s(T * 0.1) * 1.4]; P.lean = 0.12; P.bob = -1.2; break;
+    case 'hold': P.bob = s(T * 0.06 + o.char) * 0.2; P.ff = [3, -1.1]; P.bf = [-3, -1.1]; P.fh = [7.6, -13.4 - P.bob]; P.bh = [-7.6, -13.4 - P.bob]; break; // both hands on a sign in front
     default: P.bob = s(T * 0.07 + o.char) * 0.16; P.fh = [3.1, -9.4]; P.bh = o.char % 2 ? [-2, -9.4] : [-4.2, -9.2]; P.rest = 1; // relaxed, one hand by the pocket
   }
   return P;
