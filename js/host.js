@@ -15,6 +15,8 @@ import { CardMatch } from './cards/cworld.js';
 import { PusoyMatch } from './cards/pworld.js';
 import { SpadesMatch, CHAIRS } from './cards/sworld.js';
 import { GammonMatch } from './cards/gworld.js';
+import { BonesMatch } from './cards/bworld.js';
+import { LastMatch } from './cards/lworld.js';
 import { pack, unpack } from './pack.js';
 import { Level } from './level.js';
 import { Player } from './player.js';
@@ -24,7 +26,7 @@ import { Kart } from './kart/kart.js';
 import { KartBot } from './kart/kbot.js';
 
 // Everything a game is made of, and what each part leaves out because the next phone can make it again
-const KINDS = { World: [World, 'def', 'S', 'L'], SeaWorld: [SeaWorld, 'def', 'S', 'L', 'alive'], Bot: [Bot], SeaBot: [SeaBot], Player: [Player], Diver: [Diver], KartMatch: [KartMatch, 'host', 'A'], KartBot: [KartBot, 'field'], Kart: [Kart], CardMatch: [CardMatch, 'host'], PusoyMatch: [PusoyMatch, 'host'], SpadesMatch: [SpadesMatch, 'host'], GammonMatch: [GammonMatch, 'host'] };
+const KINDS = { World: [World, 'def', 'S', 'L'], SeaWorld: [SeaWorld, 'def', 'S', 'L', 'alive'], Bot: [Bot], SeaBot: [SeaBot], Player: [Player], Diver: [Diver], KartMatch: [KartMatch, 'host', 'A'], KartBot: [KartBot, 'field'], Kart: [Kart], CardMatch: [CardMatch, 'host'], PusoyMatch: [PusoyMatch, 'host'], SpadesMatch: [SpadesMatch, 'host'], GammonMatch: [GammonMatch, 'host'], BonesMatch: [BonesMatch, 'host'], LastMatch: [LastMatch, 'host'] };
 const KEEP = ['phase', 'sel', 'run', 'frame', 'clock', 'lives', 'coins', 'rules', 'progress', 'talk', 'said', 'start', 'order', 'last', 'endIn', 'wipeT', 'restartIn', 'past', 'fin', 'world', 'km', 'cm'], WHO = ['pid', 'uid', 'name', 'char', 'bot', 'stats', 'done', 'left', 'wins', 'kwins', 'ps', 'raw', 'outAt'];
 
 const SAVE = 'stogie-squad-progress';
@@ -102,8 +104,8 @@ export class Host {
   drop(pid, quiet) { const s = this.slots.get(pid); if (s?.uid) this.past.set(s.uid, { stats: s.stats, left: s.left, wins: s.wins }); this.slots.delete(pid); if (this.km) this.km.drop(pid, s?.uid, quiet); if (this.cm) this.cm.drop(pid); this.sendLobby(); }
   get busy() { return this.phase === 'play' || this.phase === 'kart' || this.phase === 'cards'; }
 
-  addBot() {
-    const pid = this.freePid(); if (pid < 0 || this.busy) return;
+  addBot() { // also between games at a table, when somebody left and the host sets up the next one
+    const pid = this.freePid(); if (pid < 0 || (this.busy && !this.cm)) return;
     const char = this.freeChar(-1);
     this.addSlot({ pid, name: CHARS[char].name, char, link: null, bot: new Bot(pid, char) });
     this.sendLobby();
@@ -124,7 +126,7 @@ export class Host {
     s.seen = this.clock || 0;
     if (m.k === 'toss') { this.toss(s, m.p, m.i); return; }
     if (m.k === 'say') { this.chat(s, m.t); return; }
-    if (m.k === 'Ca' || m.k === 'Pa' || m.k === 'Sa' || m.k === 'Ga') { if (this.cm) this.cm.client(s, m); return; }
+    if (/^[CPSGDU]a$/.test(m.k)) { if (this.cm) this.cm.client(s, m); return; }
     if (m.k === 'Kp' || m.k === 'Ke') { if (this.km) this.km.client(s, m); return; }
     if (m.k === 'p' && m.run === this.run && this.phase === 'play') { const u = unpackPlayer(m.s, this.sea && unpack2); if (u) { u.pid = s.pid; m.s[0] = s.pid; if (!(m.q < s.q)) { s.q = m.q; s.ps = u; s.raw = m.s; if (this.rules.elim) s.left = u.left; } } }
     else if (m.k === 'e' && m.run === this.run && this.phase === 'play' && Array.isArray(m.e)) { for (const ev of m.e.slice(0, 40)) if (Array.isArray(ev)) this.world.event(s.pid, ev); }
@@ -150,6 +152,10 @@ export class Host {
   playSpades(o) { if (this.busy) return; while (this.slots.size < CHAIRS) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new SpadesMatch(this, o); }
   // Backgammon: one against one or two teams, and everybody else waits for a turn. See GammonMatch for the options.
   playGammon(o) { if (this.busy) return; while (this.slots.size < 2) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new GammonMatch(this, o); }
+  // Bones and Last Card: everybody in the room plays, and two is enough. Teams of Bones need four or six. See BonesMatch and LastMatch for the options.
+  playBones(o) { this.table(BonesMatch, o, o?.teams ? 4 : 2); }
+  playLast(o) { this.table(LastMatch, o, 2); }
+  table(Match, o, least) { if (this.busy) return; while (this.slots.size < least || (least === 4 && this.slots.size === 5)) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new Match(this, o); }
   openArenas() { this.world = null; this.km = null; this.cm = null; this.phase = 'arena'; this.sendLobby(); this.all({ k: 'Ka' }); }
   playKart(i) { if (this.phase !== 'arena' || !ARENAS[i]) return; while (this.slots.size < 2) this.addBot(); this.phase = 'kart'; this.km = new KartMatch(this, i); }
   openMap() { this.world = null; this.km = null; this.cm = null; this.phase = 'map'; this.sendLobby(); this.sendMap(); }

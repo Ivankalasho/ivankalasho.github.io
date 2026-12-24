@@ -2,7 +2,7 @@
 import { money } from './poker.js';
 import { legal, routes, shift, whyNot, pips, without, KINDS } from './gammon.js';
 import { drawBoard, checkerArt, edgeArt, COLORS } from './gart.js';
-import { mk, clamp, and } from './cdom.js';
+import { mk, clamp, and, talk } from './cdom.js';
 import { chip, coins } from './chips.js';
 import { CHARS } from '../const.js';
 
@@ -146,7 +146,7 @@ export class GammonTable {
   party() { const O = this.$over, W = this.G.W, H = this.G.H; for (let i = 0; i < 36; i++) { const e = mk('i', 'cf'); e.style.background = ['#ffc93d', '#c8202e', '#fff3d6', '#2f8574', '#6fc3ff'][i % 5]; O.append(e); const x = Math.random() * W; try { e.animate([{ transform: `translate(${x}px,-20px) rotate(0)` }, { transform: `translate(${x + (Math.random() - 0.5) * 160}px,${H + 30}px) rotate(${600 + Math.random() * 700}deg)` }], { duration: 1700 + Math.random() * 1500, delay: Math.random() * 700, easing: 'cubic-bezier(.3,.4,.7,1)', fill: 'both' }).onfinish = () => e.remove(); } catch { e.remove(); } setTimeout(() => e.remove(), 4500); } }
 
   // ------------------------------------------------------------ after a game, and the score sheet
-  sheetBase(w, title) { const O = this.$over, card = mk('div', 'card sc'), x = mk('button', 'x', '×'); O.dataset.w = w; O.textContent = ''; x.setAttribute('aria-label', 'Close'); x.onclick = () => { this.io.sfx('tap'); O.hidden = true; if (['game', 'over'].includes(this.m.ph)) this.result(true); }; if (w === 'book') card.append(x); card.append(mk('h2', '', title)); O.append(card); O.hidden = false; return card; }
+  sheetBase(w, title) { const O = this.$over, card = mk('div', 'card sc'), x = mk('button', 'x', '×'); O.dataset.w = w; O.textContent = ''; x.setAttribute('aria-label', 'Close'); x.onclick = () => { this.io.sfx('tap'); O.hidden = true; if (['game', 'over'].includes(this.m.ph)) this.result(true); }; if (w === 'book') card.append(x); else if (w === 'result') card.append(talk()); card.append(mk('h2', '', title)); O.append(card); O.hidden = false; return card; }
   button(t, cls, fn) { const e = mk('button', 'btn small ' + cls, t); e.onclick = () => { this.io.sfx('tap'); fn(); }; return e; }
   how(r, short) { const say = r.how === 'drop' ? 'Said no to the double' : r.how === 'quit' ? 'Gave up' : KINDS[r.kind]; return `${say}${r.cube > 1 && r.how !== 'drop' ? `, doubled to ${r.cube}` : ''}${short ? '' : `: ${pl(r.pts, 'point')}`}`; }
   result(quiet) {

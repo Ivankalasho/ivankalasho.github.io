@@ -3,7 +3,7 @@ import { suit } from './rules.js';
 import { money } from './poker.js';
 import { legal, whyNot, winning, isSpade, sayIt, NIL, BLIND, NIL_PTS, SUIT_NAMES } from './spades.js';
 import { deckSheets, place, drawFelt } from './cart.js';
-import { mk, clamp, AR, and, putCard } from './cdom.js';
+import { mk, clamp, AR, and, putCard, talk } from './cdom.js';
 import { chip, coins } from './chips.js';
 import { CHARS } from '../const.js';
 
@@ -147,7 +147,7 @@ export class SpadesTable {
   showLast() { const m = this.m; if (!m.last) return; const p = this.peek; clearTimeout(this.pt); if (!p.hidden) { p.hidden = true; return; } p.textContent = ''; for (const [i, c] of m.last) { const d = mk('div', i === m.lb ? 'w' : ''), q = mk('i', 'mc'); q.style.backgroundPosition = place(c); d.append(q, mk('span', '', this.who(i))); p.append(d); } p.hidden = false; this.pt = setTimeout(() => { p.hidden = true; }, 3500); }
 
   // ------------------------------------------------------------ after a hand
-  sheetBase(w, title) { const O = this.over, card = mk('div', 'card sc'), x = mk('button', 'x', '×'); O.dataset.w = w; O.textContent = ''; x.setAttribute('aria-label', 'Close'); x.onclick = () => { this.io.sfx('tap'); const back = w === 'book' && ['hand', 'over'].includes(this.m.ph); O.hidden = true; if (back) this.result(true); }; if (w === 'book') card.append(x); card.append(mk('h2', '', title)); O.append(card); O.hidden = false; return card; }
+  sheetBase(w, title) { const O = this.over, card = mk('div', 'card sc'), x = mk('button', 'x', '×'); O.dataset.w = w; O.textContent = ''; x.setAttribute('aria-label', 'Close'); x.onclick = () => { this.io.sfx('tap'); const back = w === 'book' && ['hand', 'over'].includes(this.m.ph); O.hidden = true; if (back) this.result(true); }; if (w === 'book') card.append(x); else if (w === 'result') card.append(talk()); card.append(mk('h2', '', title)); O.append(card); O.hidden = false; return card; }
   button(t, cls, fn) { const e = mk('button', 'btn small ' + cls, t); e.onclick = () => { this.io.sfx('tap'); fn(); }; return e; }
   line(q, k, r) { // one line of the score, in words
     const [w, v, who] = q, n = who === undefined ? '' : this.who((this.m.o.teams ? [k, k + 2] : [k])[who]), own = n === 'You' ? 'Your' : n + '\'s'; return [w === 'call' ? `Called ${r.call} and made it` : w === 'set' ? `Called ${r.call} and got set` : w === 'over' ? `${v} extra${this.m.o.bags ? (v === 1 ? ', a bag' : ', in bags') : ''}` : w === 'bags' ? pl(q[2] || this.m.o.bagAt, 'bag') : w === 'nil' ? `${own} ${q[3] === BLIND ? 'blind ' : ''}nil` : `${own} ${q[3] === BLIND ? 'blind ' : ''}nil busted`, v];

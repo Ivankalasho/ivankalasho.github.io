@@ -67,20 +67,22 @@ function standIn(c, id, w, h) {
 export const placeAs = (f) => `${((f % 13) / 12) * 100}% ${(Math.floor(f / 13) / 3) * 100}%`;
 
 let made = null;
+// Draws n little pictures side by side into one image, a few at a time so the phone never freezes, and hands back its address
+export async function sheet(w, h, draw, cols = COLS, rows = ROWS, n = BACK + 1) { const cv = document.createElement('canvas'); cv.width = w * cols; cv.height = h * rows; const c = cv.getContext('2d'); for (let i = 0; i < n; i++) { c.save(); c.translate((i % cols) * w, Math.floor(i / cols) * h); c.beginPath(); c.rect(0, 0, w, h); c.clip(); draw(c, i, w, h); c.restore(); if (i % 16 === 15) await new Promise((r) => setTimeout(r)); } const url = await new Promise((r) => cv.toBlob((b) => r(b ? URL.createObjectURL(b) : cv.toDataURL()), 'image/png')); cv.width = cv.height = 0; return url; }
 // Draws the sheets once and hands back their addresses.
 export function deckSheets() {
   return (made ||= (async () => {
     try { await Promise.all(['800 40px "Barlow Condensed"', '400 40px "Shrikhand"'].map((f) => document.fonts.load(f, 'AKQJ10'))); } catch { /* the plain font will do */ }
-    const art = new Cache(4), sheet = async (w, h, draw, cols = COLS, rows = ROWS, n = BACK + 1) => { const cv = document.createElement('canvas'); cv.width = w * cols; cv.height = h * rows; const c = cv.getContext('2d'); for (let i = 0; i < n; i++) { c.save(); c.translate((i % cols) * w, Math.floor(i / cols) * h); c.beginPath(); c.rect(0, 0, w, h); c.clip(); draw(c, i, w, h); c.restore(); } const url = await new Promise((r) => cv.toBlob((b) => r(b ? URL.createObjectURL(b) : cv.toDataURL()), 'image/png')); cv.width = cv.height = 0; return url; };
+    const art = new Cache(4);
     const big = await sheet(240, 344, (c, i, w, h) => (i === BACK ? back(c, w, h) : face(c, art, i, w, h))), mini = await sheet(132, 186, (c, i, w, h) => (i === BACK ? back(c, w, h) : small(c, i, w, h))), jk = await sheet(156, 222, standIn, 13, 4, 52); return { big, mini, jk };
   })());
 }
 // One card on its own, for pictures of the game
 export function drawCard(c, art, id, w, h) { c.save(); c.scale(w / 240, h / 344); face(c, art, id, 240, 344); c.restore(); }
 // The table: deep green felt in a wooden rim with a gold star border
-export function drawFelt(cv, w, h, dpr = 1) {
+export function drawFelt(cv, w, h, dpr = 1, tone = ['#1f8a62', '#136245', '#0a3d2d']) {
   const k = Math.min(dpr, 2); cv.width = Math.round(w * k); cv.height = Math.round(h * k); const c = cv.getContext('2d'); c.scale(k, k); const wood = c.createLinearGradient(0, 0, 0, h); wood.addColorStop(0, '#7a3a16'); wood.addColorStop(1, '#3a1608'); c.fillStyle = wood; c.fillRect(0, 0, w, h); for (let i = 0; i < 40; i++) { c.fillStyle = i % 2 ? 'rgba(255,190,110,.05)' : 'rgba(20,4,0,.08)'; c.fillRect(0, (i * 53) % h, w, 1 + (i % 3)); }
-  const m = 7, g = c.createRadialGradient(w * 0.55, h * 0.42, 20, w * 0.5, h * 0.5, w * 0.62); g.addColorStop(0, '#1f8a62'); g.addColorStop(0.6, '#136245'); g.addColorStop(1, '#0a3d2d'); c.save(); box(c, m, m, w - m * 2, h - m * 2, 26); c.clip(); c.fillStyle = g; c.fillRect(0, 0, w, h);
+  const m = 7, g = c.createRadialGradient(w * 0.55, h * 0.42, 20, w * 0.5, h * 0.5, w * 0.62); g.addColorStop(0, tone[0]); g.addColorStop(0.6, tone[1]); g.addColorStop(1, tone[2]); c.save(); box(c, m, m, w - m * 2, h - m * 2, 26); c.clip(); c.fillStyle = g; c.fillRect(0, 0, w, h);
   const s = 46; for (let y = 0; y * s < h + s; y++) for (let x = 0; x * s < w + s; x++) { const X = x * s + (y % 2 ? s / 2 : 0), Y = y * s; star8(c, X, Y, 15, 'rgba(255,255,255,.028)', 0.6); star8(c, X, Y, 7, 'rgba(0,20,10,.07)', 0.6); } for (let i = 0; i < 2600; i++) { c.fillStyle = i % 2 ? 'rgba(255,255,255,.025)' : 'rgba(0,0,0,.04)'; c.fillRect((i * 97.3) % w, (i * 57.7) % h, 1.4, 1.4); } c.restore();
   c.lineWidth = 2.5; c.strokeStyle = GOLD; box(c, m, m, w - m * 2, h - m * 2, 26); c.stroke(); c.lineWidth = 1; c.strokeStyle = 'rgba(255,201,61,.45)'; box(c, m + 5, m + 5, w - m * 2 - 10, h - m * 2 - 10, 22); c.stroke();
 }

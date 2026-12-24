@@ -2,6 +2,7 @@
 import { Host } from '../js/host.js';
 import { arrange } from '../js/cards/poker.js';
 import { choose } from '../js/cards/spades.js';
+import { whyNot } from '../js/cards/last.js';
 import { LEVELS, OCEAN } from '../js/levels.js';
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 let bad = 0; const fail = (t) => { if (++bad < 8) console.log('WRONG', t); }, ROUNDS = +(process.argv[2] || 3), S = { moves: 0, most: 0 };
@@ -22,6 +23,8 @@ const GAMES = {
   pusoy: { go: (h) => h.playPusoy({ vals: [500, 1000, 1500], sweep: { ante: 300, seed: 100 }, color: { ante: 200, seed: 0 } }), act: (h, k) => { const M = h.cm; if (M.phase === 'show') { if (M.pick >= 0) M.any(); if (M.n > 6) M.finish(); else M.next(); } else M.seats.forEach((s, i) => { if (!s.bot && !s.ok && M.phase === 'set') { if (k % 7 === 3) M.vote(i, true); else M.set(i, arrange(s.hand)); } }); if (h.cm) { const brought = M.seats.reduce((a, s) => a + s.start + s.buy, 0), have = M.seats.reduce((a, s) => a + s.bal, 0) + M.pot; if (brought !== have) fail(`Pusoy money: ${brought} became ${have}`); } } },
   spades: { go: (h) => h.playSpades({ teams: true, target: 120, bet: 500, bagAt: 4 }), act: (h) => { const M = h.cm; if (M.phase === 'hand') M.next(); else if (M.phase === 'over') M.finish(); else { const s = M.seats[M.turn]; if (!s.bot && M.wait <= 0) { if (M.phase === 'call') M.speak(M.turn); else if (M.phase === 'play') M.play(M.turn, choose(M.mind(M.turn))); } } } },
   gammon: { go: (h) => h.playGammon({ target: 1, bet: 300, cube: true }), act: (h) => { const M = h.cm; if (M.phase === 'over') { M.end(); return; } if (M.phase === 'game') { M.next(); return; } const s = M.seats[M.w]; if (s && !s.bot) { s.gone = true; s.away = -1e9; const w = M.w; for (let i = 0; i < 60 && M.w === w && ['roll', 'move', 'offer'].includes(M.phase); i++) { M.wait = 0; M.tick(); } s.gone = false; } } },
+  bones: { go: (h) => h.playBones({ target: 60, bet: 500, teams: true }), act: (h) => { const M = h.cm; if (M.phase === 'hand') M.next(); else if (M.phase === 'over') M.finish(); else if (!M.seats[M.turn].bot && M.wait <= 0) { const l = M.can(M.turn); if (l.length) M.play(M.turn, l[0][0], l[0][1]); else if (!M.dry) M.draw(M.turn); } } },
+  last: { go: (h) => h.playLast({ target: 60, bet: 500, swap: true }), act: (h) => { const M = h.cm; if (M.phase === 'hand') M.next(); else if (M.phase === 'over') M.finish(); else if (['play', 'drew'].includes(M.phase) && !M.seats[M.turn].bot && M.wait <= 0) { const i = M.turn, id = M.seats[i].hand.find((c) => (M.phase === 'drew' ? c === M.drew : !whyNot(c, M.top, M.col, M.pend))); if (id !== undefined) M.play(i, id, 1, (i + 1) % 4); else M.draw(i); } } },
   kart: { go: (h) => { h.openArenas(); h.playKart(0); }, act: () => {}, n: 260, end: 'kresults' },
   island: { go: (h) => { h.openMap(); h.sel = 0; h.play({ elim: false }); }, act: () => {}, n: 40 },
   knockout: { go: (h) => { h.openMap(); h.sel = 1; h.play({ elim: true, left: 2 }); }, act: () => {}, n: 40 },
