@@ -12,6 +12,7 @@ import { KartMatch } from './kart/kworld.js';
 import { ARENAS } from './kart/arenas.js';
 import { CardMatch } from './cards/cworld.js';
 import { PusoyMatch } from './cards/pworld.js';
+import { SpadesMatch, CHAIRS } from './cards/sworld.js';
 
 const SAVE = 'stogie-squad-progress';
 const newStats = () => ({ score: 0, coins: 0, kills: 0, rescues: 0, bubbles: 0, order: 0, height: -1 });
@@ -81,7 +82,7 @@ export class Host {
   onClient(s, m) {
     s.seen = this.clock || 0;
     if (m.k === 'say') { this.chat(s, m.t); return; }
-    if (m.k === 'Ca' || m.k === 'Pa') { if (this.cm) this.cm.client(s, m); return; }
+    if (m.k === 'Ca' || m.k === 'Pa' || m.k === 'Sa') { if (this.cm) this.cm.client(s, m); return; }
     if (m.k === 'Kp' || m.k === 'Ke') { if (this.km) this.km.client(s, m); return; }
     if (m.k === 'p' && m.run === this.run && this.phase === 'play') { const u = unpackPlayer(m.s, this.sea && unpack2); if (u) { u.pid = s.pid; m.s[0] = s.pid; if (!(m.q < s.q)) { s.q = m.q; s.ps = u; s.raw = m.s; if (this.rules.elim) s.left = u.left; } } }
     else if (m.k === 'e' && m.run === this.run && this.phase === 'play' && Array.isArray(m.e)) { for (const ev of m.e.slice(0, 40)) if (Array.isArray(ev)) this.world.event(s.pid, ev); }
@@ -103,6 +104,8 @@ export class Host {
   playCards(o) { if (this.busy) return; if (this.slots.size < 2) while (this.slots.size < 4) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new CardMatch(this, o); }
   // Pusoy: up to four play, for whatever the host set. See PusoyMatch for the options.
   playPusoy(o) { if (this.busy) return; while (this.slots.size < 2) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new PusoyMatch(this, o); }
+  // Spades: always four chairs, filled up with computer players. See SpadesMatch for the options.
+  playSpades(o) { if (this.busy) return; while (this.slots.size < CHAIRS) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new SpadesMatch(this, o); }
   openArenas() { this.world = null; this.km = null; this.cm = null; this.phase = 'arena'; this.sendLobby(); this.all({ k: 'Ka' }); }
   playKart(i) { if (this.phase !== 'arena' || !ARENAS[i]) return; while (this.slots.size < 2) this.addBot(); this.phase = 'kart'; this.km = new KartMatch(this, i); }
   openMap() { this.world = null; this.km = null; this.cm = null; this.phase = 'map'; this.sendLobby(); this.sendMap(); }

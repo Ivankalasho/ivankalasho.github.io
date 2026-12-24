@@ -2,10 +2,11 @@
 import { suit, rank } from './rules.js';
 import { LINES, SIZE, handName, wrongOrder, money, cents, rankWord } from './poker.js';
 import { deckSheets, place, drawFelt } from './cart.js';
+import { mk, clamp, AR, and, putCard } from './cdom.js';
 import { chip, stack, coins } from './chips.js';
 import { CHARS } from '../const.js';
 
-const mk = (tag, cls = '', txt = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== '') e.textContent = txt; return e; }, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), AR = 344 / 240, hi = (c) => (rank(c) === 1 ? 14 : rank(c)), SUITS4 = [0, 1, 2, 3];
+const hi = (c) => (rank(c) === 1 ? 14 : rank(c)), SUITS4 = [0, 1, 2, 3];
 const byNumber = (a, b) => hi(b) - hi(a) || suit(a) - suit(b), bySuit = (a, b) => SUITS4.indexOf(suit(a)) - SUITS4.indexOf(suit(b)) || hi(b) - hi(a), tidy = (l) => { const n = {}; for (const c of l) n[hi(c)] = (n[hi(c)] || 0) + 1; return [...l].sort((a, b) => n[hi(b)] - n[hi(a)] || byNumber(a, b)); };
 const colText = (c) => (c.red ? '♥♦' : '♠♣').replace(/./gu, (s) => ({ 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }[c.r] || c.r) + s + '\uFE0E ').trim();
 export const colName = (c) => `${c.red ? 'red' : 'black'} ${rankWord(c.r, true)}`, colCards = (c) => (c.red ? [1, 3] : [0, 2]).map((s) => s * 13 + c.r - 1);
@@ -14,7 +15,6 @@ const SWEEP = 4, COLOR = 5, END = 6;
 // [which pot, who, how much] still to be handed over at this point of the showdown
 const owed = (r, st) => [...(st < SWEEP ? [...(r.win.sweep ? [r.win.sweep] : []), ...r.half].map(([i, a]) => ['sweep', i, a]) : []), ...(st < COLOR && r.win.color ? [['color', ...r.win.color]] : [])];
 const inPots = (m) => Object.values(m.pots).reduce((a, v) => a + v, 0), inFor = (s) => s.st + s.bu;
-const and = (l) => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]);
 
 export class PusoyTable {
   // io: { send, sfx, buzz, note, bust(canvas, char), host(), open(), menu(), sheet(build), close(), end(msg), get(k), set(k, v) }
@@ -56,12 +56,7 @@ export class PusoyTable {
   }
   handSpot(i) { const P = this.pos, row = i < 5 ? 0 : i < 9 ? 1 : 2, k = i < 5 ? i : i < 9 ? i - 5 : i - 9, step = Math.min(P.cw + 4, (P.hw - P.cw) / 4), dy = Math.min(P.ch + 5, (P.hy1 - P.y0 - P.ch) / 2); return { x: P.hx + k * step, y: P.y0 + row * dy, z: 100 + row * 10 + k }; }
 
-  // One card: key says which picture it is on screen, c which card it shows (null is the back)
-  put(key, c, x, y, w, z, { cls = '', src = null, delay = 0 } = {}) {
-    let e = this.els.get(key); const mini = w < 58, born = !e; if (!e) { e = mk('div'); this.els.set(key, e); this.box.append(e); if (src) { e.style.transition = 'none'; e.style.width = w + 'px'; e.style.height = w * AR + 'px'; e.style.transform = `translate3d(${src.x - w / 2}px,${src.y - (w * AR) / 2}px,0) rotate(-20deg) scale(.6)`; e.style.opacity = 0; void e.offsetWidth; e.style.transition = ''; } }
-    if (typeof key === 'number') e.dataset.c = key; const flip = !born && e.dataset.f !== undefined && e.dataset.f !== String(c); e.dataset.f = String(c); const paint = () => { e.className = `cd ${mini ? 'sm' : ''} ${cls}`; e.style.backgroundPosition = place(c); }; if (flip) { try { e.animate([{ scale: '1 1' }, { scale: '0.02 1.04' }, { scale: '1 1' }], { duration: 340, easing: 'ease-in-out' }); } catch { /* older phones just swap the picture */ } setTimeout(paint, 170); } else paint();
-    e.style.width = w + 'px'; e.style.height = w * AR + 'px'; e.style.zIndex = z; e.style.opacity = 1; e.style.transitionDelay = delay + 'ms'; if (delay) setTimeout(() => { e.style.transitionDelay = ''; }, delay + 40); if (!(this.drag?.on && this.drag.c === key)) e.style.transform = `translate3d(${x}px,${y}px,0)`; this.kept.add(key); return e;
-  }
+  put(...a) { return putCard(this, ...a); }
   draw(jump) {
     const m = this.m; if (!this.active || !m) return; if (m.ph === 'set' && !m.l && this.hand.length) this.openAt = performance.now(); const P = this.pos = this.measure(), show = m.ph === 'show' || !m.h.length; this.kept = new Set(); this.root.classList.toggle('jump', !!jump); this.root.classList.toggle('show', show); this.drawPot(); if (show) this.drawShow(P, m); else this.drawSet(P, m);
     for (const [k, e] of this.els) if (!this.kept.has(k)) { e.remove(); this.els.delete(k); } this.deal = false; if (jump) requestAnimationFrame(() => this.root.classList.remove('jump'));
