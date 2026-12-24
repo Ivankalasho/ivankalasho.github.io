@@ -3,17 +3,17 @@
 // They trade jobs every hand, because the calls go around the table from the dealer's left.
 import { shuffle } from './rules.js';
 import { squareUp } from './poker.js';
-import { legal, whyNot, winning, isSpade, byHand, scoreSide, estimate, nilRisk, tell, count, choose, NIL, BLIND, BEHIND } from './spades.js';
+import { legal, whyNot, winning, isSpade, byHand, scoreSide, estimate, nilRisk, tell, count, choose, NIL, BLIND, BEHIND, BAG_LIMIT, BAG_COST } from './spades.js';
 
 export const CHAIRS = 4;
 const whole = (v, a, b, d) => (Number.isInteger(v) && v >= a && v <= b ? v : d);
 
 export class SpadesMatch {
-  // o: { teams, target, nil, blind, bags, bet: what each loser pays in cents (0 for no money), seats: [pid, …] around the table (partners sit across), out: [pid, …] who only watches }
+  // o: { teams, target, nil, blind, bags, bagAt: how many bags cost points (10), bagCost: how many points (100), bet: what each loser pays in cents (0 for no money), seats: [pid, …] around the table (partners sit across), out: [pid, …] who only watches }
   constructor(host, o = {}) {
     this.host = host; this.run = ++host.run; this.v = 0; this.clock = 0; this.sent = 0; this.log = []; this.folk = []; this.game = 0; this.seats = []; this.dealer = Math.floor(Math.random() * CHAIRS); this.setup(o); this.start();
   }
-  setup(o) { this.o = { teams: o.teams !== false, target: whole(o.target, 50, 2000, 500), nil: o.nil !== false, blind: !!o.blind && o.nil !== false, bags: o.bags !== false, bet: whole(o.bet, 0, 1e8, 0) }; this.bench = new Set((o.out || []).map((p) => this.key(this.host.slots.get(p))).filter(Boolean)); this.sit(o.seats); }
+  setup(o) { this.o = { teams: o.teams !== false, target: whole(o.target, 50, 2000, 500), nil: o.nil !== false, blind: !!o.blind && o.nil !== false, bags: o.bags !== false, bagAt: whole(o.bagAt, 1, 99, BAG_LIMIT), bagCost: whole(o.bagCost, 1, 1000, BAG_COST), bet: whole(o.bet, 0, 1e8, 0) }; this.bench = new Set((o.out || []).map((p) => this.key(this.host.slots.get(p))).filter(Boolean)); this.sit(o.seats); }
   key(s) { return s ? (s.bot ? 'b' + s.pid : s.uid || 'p' + s.pid) : ''; }
   // Fills the four chairs: whoever the host put there, then people waiting, then computer players
   sit(order) {

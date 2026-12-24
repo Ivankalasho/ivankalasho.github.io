@@ -147,15 +147,15 @@ export class Diver extends Player {
   // ------------------------------------------------------------ power-ups and getting hit
   grant(k, env) {
     this.power = 'big'; this.growT = 24;
-    if (k === P.TURBO) this.turbo = 1500; else if (k <= P.ORCA) { this.ride = k; this.rideT = LASTS[k] || 0; this.armor = ARMOR[k]; if (k === P.ORCA) env.sfx('orca'); }
-    else if (k === P.STORM) { this.weapon = SHOT.STORM; this.ammo = 30; } else if (k === P.TORP) { this.weapon = SHOT.TORP; this.ammo = 18; } else if (k === P.FROST) { this.weapon = SHOT.FROST; this.ammo = 26; } else if (k === P.SHIELD) this.shield = 3; else if (k === P.HEART && env.elim) this.left++;
+    const more = (n) => Math.round(n * (this.char === 3 ? 1.4 : 1)); if (k === P.TURBO) this.turbo = more(1500); else if (k <= P.ORCA) { this.ride = k; this.rideT = more(LASTS[k] || 0); this.armor = ARMOR[k]; if (k === P.ORCA) env.sfx('orca'); }
+    else if (k === P.STORM) { this.weapon = SHOT.STORM; this.ammo = more(30); } else if (k === P.TORP) { this.weapon = SHOT.TORP; this.ammo = more(18); } else if (k === P.FROST) { this.weapon = SHOT.FROST; this.ammo = more(26); } else if (k === P.SHIELD) this.shield = 3; else if (k === P.HEART && env.elim) this.left++;
     env.sfx(k === P.HEART ? 'leaf' : k <= P.ORCA && k ? 'mega' : 'power');
   }
   dismount(env) { if (this.ride) { env.fx('wreck', this.x, this.y); this.ride = 0; this.rideT = 0; this.armor = 0; } }
   hurt(env, why, by) {
-    if (this.inv > 0 || this.ride === P.ORCA || this.state !== 'play' || this.fly) return; const safe = this.char === 3 ? 1.6 : 1; env.buzz && env.buzz(50); env.fx('hurt', this.x, this.y); env.sfx('hurt');
-    if (this.shield > 0) { this.shield--; this.inv = Math.round(60 * safe); return; } if (this.ride) { this.inv = Math.round(75 * safe); if (--this.armor <= 0) { this.dismount(env); env.sfx('break'); } return; }
-    if (this.power === 'big') { this.power = 'small'; this.weapon = 0; this.inv = Math.round(110 * safe); return; } this.toBubble(env, why, by);
+    if (this.inv > 0 || this.ride === P.ORCA || this.state !== 'play' || this.fly) return; env.buzz && env.buzz(50); env.fx('hurt', this.x, this.y); env.sfx('hurt');
+    if (this.shield > 0) { this.shield--; this.inv = 60; return; } if (this.ride) { this.inv = 75; if (--this.armor <= 0) { this.dismount(env); env.sfx('break'); } return; }
+    if (this.power === 'big') { this.power = 'small'; this.weapon = 0; this.inv = 110; return; } this.toBubble(env, why, by);
   }
   toBubble(env, why = 'self', by) {
     if (this.state !== 'play') return; Object.assign(this, { state: 'bubble', power: 'small', ride: 0, rideT: 0, weapon: 0, shield: 0, turbo: 0, boost: 0, bubbleT: 0, dashT: 0, frozen: 0, fly: 0, vx: 0, vy: -1.2, anim: 'bubble', shots: [], boostT: 0 }); if (env.elim) this.left--;
@@ -173,7 +173,7 @@ export class Diver extends Player {
     this.vx += (gx - this.vx) * 0.09; this.vy += (gy + Math.sin(this.bubbleT / 22) * 0.35 - this.vy) * 0.09; this.x = clamp(this.x + this.vx, 14, env.L.pxw - 14); this.y = clamp(this.y + this.vy, 30, 1020); if (this.bubbleT < 50) return;
     for (const o of env.others) { if (o.state !== 'play') continue; if (Math.hypot(o.x - this.x, o.y - this.y) < 28 || (o.shots || []).some((s) => Math.hypot(s.x - this.x, s.y - this.y) < 20)) { if (env.L.blocked(this.x, this.y, 9)) { this.x = o.x; this.y = o.y; } this.release(env, o.pid); return; } }
   }
-  release(env, by) { this.state = 'play'; this.power = env.elim ? 'big' : 'small'; this.inv = this.char === 3 ? 200 : 150; this.vx = 0; this.vy = -1; this.anim = 'swim'; this.wasDry = false; env.sfx('pop'); env.fx('pop', this.x, this.y); env.emit('freed', by); env.buzz && env.buzz(30); }
+  release(env, by) { this.state = 'play'; this.power = env.elim ? 'big' : 'small'; this.inv = 150; this.vx = 0; this.vy = -1; this.anim = 'swim'; this.wasDry = false; env.sfx('pop'); env.fx('pop', this.x, this.y); env.emit('freed', by); env.buzz && env.buzz(30); }
   stepGoal(env) { this.goalT++; const G = env.L.def.goal, tx = G.x + 84 + this.pid * 22, y = env.L.surf(this.x, env.t) - 12; this.face = 1; this.ang *= 0.8; if (this.state === 'goal') { this.x += (tx - this.x) * 0.04 + 0.3; this.y += (y - this.y) * 0.08; this.anim = 'swim'; if (this.x >= tx - 1) { this.x = tx; this.state = 'done'; this.anim = 'cheer'; this.animT = 0; } } else { this.y += (y - this.y) * 0.2; this.anim = 'cheer'; } }
   // Knocked out: ride along with whoever is still in it
   watch(env) { const l = env.others.filter((o) => o.state === 'play' || o.state === 'bubble'); let w = l.find((o) => o.pid === this.eye); if (!w) { w = l.sort((a, b) => b.x - a.x)[0]; this.eye = w ? w.pid : -1; } if (w) { this.x = w.x; this.y = w.y; } this.vx = this.vy = 0; }

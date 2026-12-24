@@ -1,4 +1,5 @@
 // The session owner. Keeps the room, the map progress and the running world, and tells everyone what happened.
+import { THINGS, mayToss } from './toss.js';
 import { VERSION } from './version.js';
 import { MAX_PLAYERS, CHARS, clamp } from './const.js';
 import { LEVELS, LAND, OCEAN, canPlay } from './levels.js';
@@ -14,6 +15,17 @@ import { CardMatch } from './cards/cworld.js';
 import { PusoyMatch } from './cards/pworld.js';
 import { SpadesMatch, CHAIRS } from './cards/sworld.js';
 import { GammonMatch } from './cards/gworld.js';
+import { pack, unpack } from './pack.js';
+import { Level } from './level.js';
+import { Player } from './player.js';
+import { SeaLevel, seaDef } from './ocean/omap.js';
+import { Diver } from './ocean/diver.js';
+import { Kart } from './kart/kart.js';
+import { KartBot } from './kart/kbot.js';
+
+// Everything a game is made of, and what each part leaves out because the next phone can make it again
+const KINDS = { World: [World, 'def', 'S', 'L'], SeaWorld: [SeaWorld, 'def', 'S', 'L', 'alive'], Bot: [Bot], SeaBot: [SeaBot], Player: [Player], Diver: [Diver], KartMatch: [KartMatch, 'host', 'A'], KartBot: [KartBot, 'field'], Kart: [Kart], CardMatch: [CardMatch, 'host'], PusoyMatch: [PusoyMatch, 'host'], SpadesMatch: [SpadesMatch, 'host'], GammonMatch: [GammonMatch, 'host'] };
+const KEEP = ['phase', 'sel', 'run', 'frame', 'clock', 'lives', 'coins', 'rules', 'progress', 'talk', 'said', 'start', 'order', 'last', 'endIn', 'wipeT', 'restartIn', 'past', 'fin', 'world', 'km', 'cm'], WHO = ['pid', 'uid', 'name', 'char', 'bot', 'stats', 'done', 'left', 'wins', 'kwins', 'ps', 'raw', 'outAt'];
 
 const SAVE = 'stogie-squad-progress';
 const newStats = () => ({ score: 0, coins: 0, kills: 0, rescues: 0, bubbles: 0, order: 0, height: -1 });
@@ -34,35 +46,58 @@ export class Host {
   freePid() { for (let i = 0; i < MAX_PLAYERS; i++) if (!this.slots.has(i)) return i; return -1; }
   freeChar(want) { const used = new Set([...this.slots.values()].map((s) => s.char)); if (want >= 0 && want < CHARS.length && !used.has(want)) return want; return CHARS.findIndex((c) => !used.has(c.id)); }
 
-  connect(link) {
-    let slot = null;
+  connect(link, slot = null) {
     link.onmsg = (m) => {
       if (!m || typeof m !== 'object') return;
-      if (m.k === 'hello' && !slot) {
+      if (m.k === 'hello' && slot) { if (this.slots.get(slot.pid) === slot) this.welcome(slot, link, m); return; }
+      if (m.k === 'hello') {
         if (m.v && m.v !== VERSION) { link.send({ k: 'old' }); setTimeout(() => link.close(), 400); return; }
-        const uid = typeof m.uid === 'string' ? m.uid.slice(0, 20) : '', old = uid && [...this.slots.values()].find((s) => s.uid === uid && s.link && !s.link.local);
+        let uid = typeof m.uid === 'string' ? m.uid.slice(0, 20) : ''; const old = uid && [...this.slots.values()].find((s) => s.uid === uid && !s.bot && !s.link?.local);
         let pid;
         if (old) { // same phone, new connection: step back into the same place, score and balloons included
-          const dead = old.link; dead.onmsg = dead.onclose = () => {}; dead.close(); slot = old; pid = old.pid; old.link = link; old.name = this.freeName(m.name, old); old.seen = this.clock || 0;
+          const dead = old.link; if (dead) { dead.onmsg = dead.onclose = () => {}; dead.close(); } slot = old; pid = old.pid; old.link = link; old.name = this.freeName(m.name, old); old.seen = this.clock || 0;
         } else {
+          // Closed the game completely and came back: same name, same character, and a chair at the table that nobody is in
+          const seat = this.cm?.seats.find((q) => q.gone && q.uid && q.uid !== uid && q.char === (m.char | 0) && q.name === cleanName(m.name)); if (seat && ![...this.slots.values()].some((s) => s.uid === uid || s.uid === seat.uid) && !this.cm.seats.some((q) => q.uid === uid)) uid = seat.uid;
           pid = this.freePid();
           if (pid < 0) { const b = [...this.slots.values()].find((s) => s.bot); if (b) { this.drop(b.pid, true); pid = this.freePid(); } }
           if (pid < 0) { link.send({ k: 'full' }); setTimeout(() => link.close(), 400); return; }
           slot = this.addSlot({ pid, name: this.freeName(m.name), char: this.freeChar(m.char | 0), link, uid });
           const was = uid && this.phase === 'play' && this.past.get(uid); if (was) { slot.stats = was.stats; slot.left = was.left; slot.wins = was.wins; }
         }
-        link.send({ k: 'welcome', pid, code: this.code });
-        this.sendLobby(); this.sendMap(link); if (this.talk.length) link.send({ k: 'chats', l: this.talk });
-        if (this.phase === 'play') this.sendStart(slot, true);
-        else if (this.phase === 'arena') link.send({ k: 'Ka' });
-        else if (this.phase === 'kart') { this.km.enter(slot, slot.pid, true); this.km.check(); }
-        else if (this.phase === 'cards') this.cm.enter(slot);
-        return;
+        this.welcome(slot, link, m); return;
       }
       if (slot) this.onClient(slot, m);
     };
     link.onclose = () => { if (slot && this.slots.get(slot.pid) === slot) this.drop(slot.pid); };
   }
+  // Everything a phone needs to be where everybody else is. m.re: it never left, only the host changed, so what it is already showing stays.
+  welcome(slot, link, m) {
+    const re = !!m.re && m.pid === slot.pid; link.send({ k: 'welcome', pid: slot.pid, code: this.code, uid: slot.uid, re }); this.sendLobby(); this.sendMap(link); for (let i = 0; i < this.talk.length; i += 12) link.send({ k: 'chats', l: this.talk.slice(i, i + 12) });
+    if (this.phase === 'play') { if (!re || m.run !== this.run || !slot.ps) this.sendStart(slot, true); }
+    else if (this.phase === 'arena') { if (!re || m.at !== 'arena') link.send({ k: 'Ka' }); }
+    else if (this.phase === 'kart') { if (!re || m.run !== this.run || !this.km.ks.has(slot.pid)) { this.km.enter(slot, slot.pid, true); this.km.check(); } }
+    else if (this.phase === 'cards') this.cm.enter(slot);
+    else if (re && this.fin && m.at !== 'end' && /results$/.test(this.phase)) link.send(this.fin);
+  }
+  // ------------------------------------------------------------ moving to another phone
+  people() { return [...this.slots.values()].filter((s) => !s.bot && s.uid).map((s) => s.uid); }
+  // Changes whenever there is something new worth passing on
+  mark() { return JSON.stringify([this.phase, this.run, this.cm ? this.cm.v : this.world || this.km ? this.frame : 0, this.said, this.sel, this.lives, this.coins, this.progress.unlocked, [...this.slots.values()].map((s) => [s.pid, s.uid, s.name, s.char, !!s.bot])]); }
+  live() { return this.phase === 'play' || this.phase === 'kart'; }
+  freeze() { const o = { code: this.code, slots: [...this.slots.values()].map((s) => Object.fromEntries(WHO.map((k) => [k, s[k]]))) }; for (const k of KEEP) o[k] = this[k]; if (this.world?.pack) o.sea = this.world.pack(); return JSON.stringify(pack(o, KINDS)); }
+  // t: how far the game had got on this phone, which may be a moment later than the last word from the old host
+  static thaw(text, t = -1e9) {
+    const o = unpack(JSON.parse(text), KINDS), h = new Host(o.code), mine = h.progress; for (const k of KEEP) if (k in o) h[k] = o[k];
+    // This phone's own cigars and levels are kept too
+    const P = h.progress; P.unlocked = Math.max(P.unlocked | 0, mine.unlocked); for (const [k, l] of Object.entries(mine.gold || {})) P.gold[k] = Array.from({ length: Math.max(l.length, P.gold[k]?.length || 0) }, (_, i) => l[i] || P.gold[k]?.[i] || 0); P.best = { ...mine.best, ...P.best };
+    for (const s of o.slots) h.slots.set(s.pid, { bot: null, done: false, left: 0, wins: 0, ps: null, ...s, link: null, q: -1, seen: h.clock || 0 });
+    const W = h.world; if (W) { W.S = h.session(); W.def = h.sea ? seaDef() : LEVELS[h.sel]; if (h.sea) { W.L = new SeaLevel(W.def); W.alive = []; SeaWorld.unpack(W.L, o.sea || {}); } else { W.L = new Level(W.def); for (const [k, v] of W.diffs) W.L.set(k % W.L.w, Math.floor(k / W.L.w), v); } if (t > W.t && t < W.t + 1200) W.t = t; }
+    if (h.km) { h.km.host = h; h.km.A = ARENAS[h.km.idx]; if (t > h.km.t && t < h.km.t + 1200) h.km.t = t; } if (h.cm) { h.cm.host = h; h.cm.v += 1000; } return h;
+  }
+  // Somebody who was already in, on the line they already have to this phone
+  adopt(uid, link) { const s = [...this.slots.values()].find((q) => q.uid === uid && !q.bot && !q.link); if (!s) return false; s.link = link; s.seen = this.clock || 0; this.connect(link, s); return true; }
+
   addSlot(o) { const s = { bot: null, stats: newStats(), done: false, left: 0, wins: 0, ps: null, seen: this.clock || 0, ...o }; this.slots.set(s.pid, s); return s; }
   drop(pid, quiet) { const s = this.slots.get(pid); if (s?.uid) this.past.set(s.uid, { stats: s.stats, left: s.left, wins: s.wins }); this.slots.delete(pid); if (this.km) this.km.drop(pid, s?.uid, quiet); if (this.cm) this.cm.drop(pid); this.sendLobby(); }
   get busy() { return this.phase === 'play' || this.phase === 'kart' || this.phase === 'cards'; }
@@ -80,8 +115,14 @@ export class Host {
     if (typeof t !== 'string') return; const now = Date.now(), text = [...t.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim()].slice(0, 200).join(''); if (!text) return;
     s.talk = (s.talk || []).filter((q) => now - q < 8000); if (s.talk.length >= 10) return; s.talk.push(now); const m = { id: ++this.said, p: s.pid, n: s.name, c: s.char, t: text }; this.talk.push(m); if (this.talk.length > 60) this.talk.shift(); this.all({ k: 'chat', ...m });
   }
+  // Somebody threw something at somebody. Everybody sees it, and computer players like to throw something back.
+  toss(s, p, i) {
+    const at = this.slots.get(p); if (!at || at === s || !THINGS[i] || !Number.isInteger(i) || this.phase === 'play' || this.phase === 'kart' || !mayToss(s, Date.now())) return; this.all({ k: 'toss', f: s.pid, p, i });
+    if (at.bot && !s.bot && !at.back && Math.random() < 0.75) { const l = THINGS.map((_, k) => k).filter((k) => !THINGS[k].nice === !THINGS[i].nice); at.back = { t: this.frame + 55 + Math.random() * 70, p: s.pid, i: l[Math.floor(Math.random() * l.length)] }; }
+  }
   onClient(s, m) {
     s.seen = this.clock || 0;
+    if (m.k === 'toss') { this.toss(s, m.p, m.i); return; }
     if (m.k === 'say') { this.chat(s, m.t); return; }
     if (m.k === 'Ca' || m.k === 'Pa' || m.k === 'Sa' || m.k === 'Ga') { if (this.cm) this.cm.client(s, m); return; }
     if (m.k === 'Kp' || m.k === 'Ke') { if (this.km) this.km.client(s, m); return; }
@@ -92,11 +133,11 @@ export class Host {
   }
 
   bye() { for (const s of this.slots.values()) if (s.link && !s.link.local) s.link.send({ k: 'bye' }); }
-  all(m) { for (const s of this.slots.values()) if (s.link) s.link.send(m); }
+  all(m) { if (/end$/.test(m.k)) this.fin = m; for (const s of this.slots.values()) if (s.link) s.link.send(m); }
   allFast(m) { for (const s of this.slots.values()) if (s.link) s.link.sendFast(m); }
   // Two friends called Ali: the second one shows as Ali 2, so scores and money are never mixed up
   freeName(n, me) { const c = cleanName(n), taken = (t) => [...this.slots.values()].some((s) => s !== me && !s.bot && s.name.toLowerCase() === t.toLowerCase()); let t = c; for (let i = 2; taken(t); i++) t = `${c.slice(0, 8).trim()} ${i}`; return t; }
-  sendLobby() { this.all({ k: 'lobby', phase: this.phase, code: this.code, ps: [...this.slots.values()].map((s) => ({ pid: s.pid, name: s.name, char: s.char, bot: !!s.bot })) }); }
+  sendLobby() { this.all({ k: 'lobby', phase: this.phase, code: this.code, ps: [...this.slots.values()].map((s) => ({ pid: s.pid, name: s.name, char: s.char, bot: !!s.bot, u: s.uid || '' })) }); }
   mapMsg() { return { k: 'map', phase: this.phase, sel: this.sel, unlocked: this.progress.unlocked, gold: this.progress.gold, lives: this.lives, coins: this.coins }; }
   sendMap(link) { if (link) link.send(this.mapMsg()); else this.all(this.mapMsg()); }
 
@@ -131,7 +172,7 @@ export class Host {
     let sx = x, sy = y;
     if (late) { const o = [...this.slots.values()].find((q) => q !== s && q.ps && q.ps.state === 'play'); if (o) { sx = o.ps.x - 40; sy = this.sea ? o.ps.y : 60; } }
     s.ps = { pid: s.pid, x: sx, y: sy, vx: 0, vy: 0, face: 1, state: 'play', power: 'small', anim: 'idle', star: 0, mega: 0, inv: 0, rings: [], shots: [], left: s.left }; s.raw = null; s.q = -1; const elim = this.rules.elim, out = elim && s.left <= 0; if (out) { s.ps.state = 'out'; s.outAt ||= 1; }
-    if (s.bot) { if (this.sea !== s.bot instanceof SeaBot) s.bot = this.sea ? new SeaBot(s.pid, s.char) : new Bot(s.pid, s.char); s.bot.p.char = s.char; s.bot.reset(sx, sy); s.bot.p.left = s.left; if (elim) s.bot.p.power = 'big'; if (out) s.bot.p.state = 'out'; return; }
+    if (s.bot) { if (this.sea !== s.bot instanceof SeaBot) s.bot = this.sea ? new SeaBot(s.pid, s.char) : new Bot(s.pid, s.char); s.bot.p.char = s.char; s.bot.reset(sx, sy); s.bot.p.left = s.left; if (elim) s.bot.p.power = 'big'; if (out) s.bot.p.state = 'out'; return; } if (!s.link) return;
     s.link.send({ k: 'start', run: this.run, lvl: this.sel, x: sx, y: sy, late, cp: W.cp, gold: [...W.gold], t: W.t, elim, left: s.left, d: W.pack ? W.pack() : [...W.diffs], lives: this.lives, coins: this.coins });
   }
   quit() { if (this.phase === 'play') { if (this.lives <= 0) { this.lives = 5; this.coins = 0; } this.phase = 'map'; this.world = null; this.sendLobby(); this.sendMap(); } }
@@ -159,13 +200,14 @@ export class Host {
   }
 
   // Keep every line warm, and let go of phones that have gone quiet (locked, closed, out of range). They can hop back in with the code.
-  pulse() { this.all({ k: 'hi' }); for (const s of [...this.slots.values()]) if (s.link && !s.link.local && this.clock - s.seen > 10000) s.link.close(); }
+  pulse() { this.all({ k: 'hi' }); for (const s of [...this.slots.values()]) if (!s.bot && !s.link?.local && this.clock - s.seen > 10000) { if (s.link) s.link.close(); else this.drop(s.pid); } }
 
   // Called 60 times a second on the host phone.
   tick() {
     this.frame++;
     const now = performance.now(); this.clock = (this.clock || 0) + Math.min(1000, now - (this.lastNow || now)); this.lastNow = now;
     if (this.frame % 90 === 0) this.pulse();
+    for (const s of this.slots.values()) if (s.back && this.frame >= s.back.t) { const b = s.back; s.back = null; this.toss(s, b.p, b.i); }
     if (this.km) { this.km.tick(); return; } if (this.cm) { this.cm.tick(); return; }
     if (this.phase !== 'play' || !this.world) return;
     const W = this.world, slots = [...this.slots.values()];

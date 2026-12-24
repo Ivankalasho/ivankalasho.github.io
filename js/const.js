@@ -26,7 +26,7 @@ export const CHARS = [
   { id: 0, name: 'Rico',   color: '#e8392f', dark: '#9c1d1a', perk: 'Bounces higher off enemies' },
   { id: 1, name: 'Ace',    color: '#2f7de8', dark: '#174a96', perk: 'Jumps the highest' },
   { id: 2, name: 'Goldie', color: '#ffb81f', dark: '#b87408', perk: 'Runs the fastest' },
-  { id: 3, name: 'Jade',   color: '#2fb35a', dark: '#14703a', perk: 'Stays safe longer after a hit' },
+  { id: 3, name: 'Shmoo',  color: '#b9e22f', dark: '#5f7f0c', perk: 'Power-ups last longer' },
   { id: 4, name: 'Zeke',   color: '#a34fe0', dark: '#65259a', perk: 'Hold jump to float down' },
   { id: 5, name: 'Roxy',   color: '#ff6fa8', dark: '#b53469', perk: 'Extra twist jump in the air' },
   { id: 6, name: 'Duke',   color: '#1fb6cf', dark: '#0b5c72', perk: 'Smoke and shots fly farther' },

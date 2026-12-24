@@ -329,8 +329,8 @@ export class Player {
     if (item === 0 && this.power === 'small') this.power = 'big';
     if (item === 1) this.power = 'smoke';
     if (item === 2) { this.power = 'torch'; this.fuel = 70; }
-    if (item === 3) this.star = 600;
-    if (item === 5) { this.mega = 480; if (this.power === 'small') this.power = 'big'; }
+    const more = this.char === 3 ? 1.4 : 1; if (item === 3) this.star = 600 * more;
+    if (item === 5) { this.mega = Math.round(480 * more); if (this.power === 'small') this.power = 'big'; }
     if (was === 'small' && this.power !== 'small') this.headroom(env.L);
     this.growT = 24;
     env.sfx(item === 4 ? 'leaf' : item === 5 ? 'mega' : 'power');
@@ -357,7 +357,7 @@ export class Player {
     if (this.inv > 0 || this.star > 0 || this.mega > 0 || this.state !== 'play') return;
     if (this.power === 'small') return this.toBubble(env, why, by);
     this.power = this.power === 'big' ? 'small' : 'big';
-    this.inv = this.char === 3 ? 200 : 120;
+    this.inv = 120;
     env.sfx('hurt'); env.fx('hurt', this.x, this.y - 10); env.buzz && env.buzz(60);
   }
 
@@ -408,7 +408,7 @@ export class Player {
   }
 
   release(env, by) {
-    this.state = 'play'; this.power = 'small'; this.inv = this.char === 3 ? 200 : 140; this.vy = -3.4; this.vx = 0; this.ground = false; this.anim = 'jump'; this.twist = true;
+    this.state = 'play'; this.power = 'small'; this.inv = 140; this.vy = -3.4; this.vx = 0; this.ground = false; this.anim = 'jump'; this.twist = true;
     env.sfx('pop'); env.fx('pop', this.x, this.y - 8); env.emit('freed', by); env.buzz && env.buzz(30);
   }
 

@@ -1,14 +1,14 @@
-// The crew: six chunky cartoon heroes, drawn from code. Heads and bodies are painted once and cached; arms, legs and Jade's plait move live.
+// The crew, drawn from code. Heads and bodies are painted once and cached; arms, legs and long hair move live.
 import { CHARS } from './const.js';
 import { INK, ell, rr, line, poly, lg, glow, star, leaf } from './art.js';
-import { F_LOOK, F_HEADS, F_JACKETS, tail as swing } from './friends.js';
+import { F_LOOK, F_HEADS, F_JACKETS, SHMOO, tail as swing } from './friends.js';
 const TAU = Math.PI * 2;
 
 export const LOOK = [
   { skin: '#f6bd8d', shade: '#d98f5c', hair: '#33201a', sleeve: '#fff2d2', cuff: '#ffffff', pants: '#e8392f', dark: '#a81f1b', shoe: '#7a4420', iris: '#3b82d6', h: 1 },
   { skin: '#e9a873', shade: '#c47f4c', hair: '#5a3218', sleeve: '#2f7de8', cuff: '#ffffff', pants: '#2f7de8', dark: '#1c52a3', shoe: '#5b3420', iris: '#4a8a3a', h: 1.12 },
   { skin: '#a96b42', shade: '#834c2a', hair: '#2c1810', sleeve: '#17a398', cuff: '#ffffff', pants: '#ffb81f', dark: '#c67f08', shoe: '#c8323c', iris: '#5b3216', h: 0.98 },
-  { skin: '#f3c79d', shade: '#d59b6a', hair: '#c2511c', sleeve: '#ffe08a', cuff: '#ffffff', pants: '#2fb35a', dark: '#187a3a', shoe: '#8a4a22', iris: '#2f9a58', h: 1 },
+  SHMOO.look,
   { skin: '#7d4e30', shade: '#5b3620', hair: '#1e1511', sleeve: '#f4ecff', cuff: '#ffffff', pants: '#a34fe0', dark: '#6b2ca0', shoe: '#33222a', iris: '#5b3216', h: 1.06 },
   { skin: '#fbd3b2', shade: '#e2a27c', hair: '#6a3a1c', sleeve: '#ffffff', cuff: '#ffffff', pants: '#ff6fa8', dark: '#cf3f7c', shoe: '#ffffff', iris: '#3b82d6', h: 0.98 },
   ...F_LOOK,
@@ -25,15 +25,14 @@ const brows = (c, k, w = 1.25) => { line(c, [[0, -4.3], [1.9, -4.6]], k, w); lin
 function nose(c, L) { ell(c, 5, 1.2, 2.3, 1.95, L.skin, INK, 0.95); ell(c, 5.3, 0.4, 0.95, 0.55, 'rgba(255,255,255,.6)'); }
 function mouth(c, o, y = 4) { if (o.open) { shape(c, `M1 ${y}C2.4 ${y + 0.5} 4 ${y + 0.3} 4.8 ${y - 0.4}C4.8 ${y + 2} 3.4 ${y + 2.6} 2.6 ${y + 2.3}C1.6 ${y + 2} 1.1 ${y + 1.2} 1 ${y}Z`, '#8a1f22', 0.7); ell(c, 2.9, y + 1.8, 1, 0.5, '#ff7a7a'); } else { c.strokeStyle = INK; c.lineWidth = 0.85; c.beginPath(); c.moveTo(1, y + 0.1); c.quadraticCurveTo(3, y + 1.5, 4.8, y - 0.5); c.stroke(); } }
 
-const HEADS = [
+export const HEADS = [
   // Rico: straw hat with a red band, a proud curled moustache, neckerchief
   (c, L, o) => { skull(c, L); shape(c, 'M-4.9-2.4L-1.4-2.6L-1.6.2L-2.6-.4L-4.6 2.4C-5.6 1-5.5-1-4.9-2.4Z', L.hair, 0.9); ear(c, L); eyes(c, L, o); brows(c, L.hair); mouth(c, o, 4.3); shape(c, 'M4.6 2.6C3 2.2 1.6 2.8.6 3.8C-.4 4.7-1.6 4.4-2 3.4C-2.6 5.6-.6 6.6 1.2 6.1C2.6 5.8 3.6 5.2 4.6 4.9C5.6 5.2 6.4 5.4 7.4 5C8.8 4.5 9 3 8.5 2.2C8 3.2 7.2 3.4 6.6 3Z', L.hair, 0.8); nose(c, L); if (o.hat) return; shape(c, 'M-8.6-2.6C-7.8-4.6 9.4-5 10-2.9C10-1.6 5-2.7.4-2.7C-4-2.7-8.6-1-8.6-2.6Z', '#f2cf7a', 1.1); shape(c, 'M-5-3.6C-5.2-8.6-2.6-9.6.4-9.5C3.6-9.6 5.9-8.4 5.8-3.8C2.6-3.1-2-3-5-3.6Z', '#ffe09a', 1.1); shape(c, 'M-5.05-3.6L-5-5.6C-2-5 2.8-5.1 5.8-5.8L5.8-3.8C2.6-3.1-2-3-5.05-3.6Z', '#e8392f', 0.8); for (const [x, y] of [[-3, -8], [0, -8.6], [3, -8.1], [-1.4, -6.9], [1.8, -7]]) line(c, [[x - 0.8, y], [x + 0.8, y + 0.4]], '#cf9f45', 0.55); badge(c, 2.6, -5.6, 1.9); },
   // Ace: leather flying cap, goggles up top, thin moustache
   (c, L, o) => { skull(c, L); eyes(c, L, o); brows(c, L.hair, 1); mouth(c, o, 4.2); shape(c, 'M4.8 3.1C3.4 2.7 1.8 3 .4 4.4C1.8 4.6 3.4 4.4 4.8 3.9C5.8 4.3 7 4.3 8 3.7C7.2 2.9 6 2.8 4.8 3.1Z', L.hair, 0.7); nose(c, L); if (o.hat) { ear(c, L); return; } shape(c, 'M-1.4 5.4C-3.8 5.8-5.8 4.6-6.2 1.6C-7.2-5.4-3.6-9 1-8.8C5.4-8.6 7.2-5.8 6.6-3.6C4-4.9 1-5 -.9-4C-1.4-1.4-1.6 2.6-1.4 5.4Z', '#2566c4', 1.2); shape(c, 'M-4.4.4C-5 3-4.2 5.6-2.6 5.7C-1.2 5.7-.8 3-1.2.6Z', '#1c4f9c', 0.9); ell(c, -2.8, 4.6, 0.6, 0.6, '#ffd457', INK, 0.5); line(c, [[-6, -3.6], [6.4, -5]], '#5b3420', 2); for (const x of [1, 4.7]) { ell(c, x, -5.7, 2, 1.8, '#9fe6ff', '#c98a1c', 1.1); ell(c, x - 0.6, -6.2, 0.7, 0.5, '#fff'); } },
   // Goldie: yellow cap on a cloud of curls, long lashes, freckles
   (c, L, o) => { const puffs = [[-5.2, 4.2, 3], [-7, 1, 3.1], [-6.2, -2.8, 3]]; for (const [x, y, r] of puffs) ell(c, x, y, r + 0.9, r + 0.9, INK); for (const [x, y, r] of puffs) { ell(c, x, y, r, r, L.hair); c.strokeStyle = '#6b4230'; c.lineWidth = 0.7; c.beginPath(); c.arc(x, y, r * 0.5, 3.3, 5.4); c.stroke(); } skull(c, L); ear(c, L); ell(c, -3, 3.9, 0.8, 0.8, '#ffd457', INK, 0.5); eyes(c, L, o, true); brows(c, L.hair, 0.85); mouth(c, o, 3.9); nose(c, L); if (o.hat) return; shape(c, 'M-5.8-1.8C-6.4-7.2-2.8-9.8 1.2-9.4C5-9 6.6-6.4 6.4-3.8C2.6-4.8-2-4-5.8-1.8Z', '#ffc93d', 1.2); shape(c, 'M1.6-4.6C4.6-5.4 9-4.8 9.9-3C10.2-1.8 6.6-2.4 2-2.9Z', '#e89c10', 1); badge(c, 3, -6.6, 1.95); },
-  // Jade: green headscarf, ginger plait (drawn live), freckles
-  (c, L, o) => { skull(c, L); shape(c, 'M-4.6-3L-.4-4.2C-.8-2-1.6-.4-2.4.6L-4.8 2.6C-5.6.6-5.4-1.4-4.6-3Z', L.hair, 0.9); ear(c, L); eyes(c, L, o, true); brows(c, L.hair, 0.95); for (const [x, y] of [[0.6, 2], [1.6, 2.6], [2, 1.7]]) ell(c, x, y, 0.28, 0.28, '#c9743f'); mouth(c, o, 3.9); nose(c, L); if (o.hat) return; shape(c, 'M0-4.2C1.4-5.6 4-5.8 5.6-4.4C4-3.8 2-3.6 0-4.2Z', L.hair, 0.8); shape(c, 'M-6-.8C-7-6.6-3-9.2 1-8.9C4.6-8.6 6.6-6.6 6.4-4.6C2.6-6-2.2-4.8-6-.8Z', '#2fb35a', 1.2); for (const [x, y] of [[-3.6, -5.2], [-0.8, -7], [2.4, -7.2]]) ell(c, x, y, 0.75, 0.75, '#eafff0'); shape(c, 'M-5.6-1.6L-9-2.6L-8.2.2L-9.4 2.2L-6 .4Z', '#249648', 0.9); },
+  SHMOO.head,
   // Zeke: purple beret, round glasses, a mighty beard
   (c, L, o) => { skull(c, L); shape(c, 'M-4.6-2.6L-1.6-3L-1.8 1.6L-4.6 3C-5.6 1.4-5.6-1-4.6-2.6Z', L.hair, 0.9); shape(c, 'M-3.4 2.2C-1.6 3.4 1 2.4 2.6 3C3.6 2.4 5.8 2.6 7 3.4C7.4 7.6 4.6 10 1.8 9.8C-1.6 9.6-4 6.4-3.4 2.2Z', L.hair, 1.1); for (const x of [0.2, 2.4, 4.6]) { c.strokeStyle = '#4a3428'; c.lineWidth = 0.7; c.beginPath(); c.moveTo(x, 5.6); c.quadraticCurveTo(x + 0.6, 7, x, 8.2); c.stroke(); } ear(c, L); eyes(c, L, o); for (const [x, w] of [[1, 1.75], [4.2, 1.35]]) { c.strokeStyle = '#ffd457'; c.lineWidth = 0.5; c.beginPath(); c.ellipse(x, -1.3, w + 0.15, 2.75, 0, 0, TAU); c.stroke(); } brows(c, L.hair, 1.2); ell(c, 3.2, 4.6, 1.7, o.open ? 1.2 : 0.6, o.open ? '#8a1f22' : '#fff', INK, 0.7); nose(c, L); if (o.hat) return; shape(c, 'M-6.6-2.8C-9.4-6.8-4-10.4 1.2-9.8C6.4-9.4 8.6-6.6 6.6-4.4C3-5.2-3-4.6-6.6-2.8Z', '#a34fe0', 1.2); line(c, [[-6, -3.2], [6.2, -4.9]], '#6b2ca0', 1.5); line(c, [[0.4, -9.8], [0.9, -11.4]], INK, 1.5); badge(c, 3.4, -6.7, 1.7); },
   // Roxy: backwards pink cap, side ponytail, big grin
@@ -47,10 +46,10 @@ function goggles(c) { line(c, [[-5.6, -4], [6, -4.6]], '#3b2413', 2); for (const
 const BODY = 'M-3.7 1.4C-5.4-.6-5.4-3.6-4.2-5.4C-3.2-7-1.4-7.2.2-7.2C2-7.2 3.8-6.8 4.6-5.2C5.8-3.2 5.6-.4 3.9 1.4C1.6 2.4-1.6 2.4-3.7 1.4Z';
 const overalls = (c, L, extra) => { shape(c, BODY, L.sleeve, 1.3); c.save(); c.clip(new Path2D(BODY)); if (extra === 'stripes') for (let y = -7; y < 0; y += 2.1) { c.fillStyle = 'rgba(255,255,255,.55)'; c.fillRect(-7, y, 14, 0.95); } if (extra === 'purple') for (let y = -7; y < 0; y += 2.1) { c.fillStyle = '#b9a2dc'; c.fillRect(-7, y, 14, 0.95); }
   shape(c, 'M-7-1.8C-4-1.4-2.2-1.6-1.4-2.2L-1-4.4L3.8-4.4L4-2C4.6-1.6 6-1.8 7-2L7 4L-7 4Z', L.pants, 0.9); c.fillStyle = 'rgba(0,0,0,.16)'; c.fillRect(-7, -7.5, 3.2, 11); line(c, [[-0.7, -4.2], [-2.4, -7.4]], L.pants, 1.7); line(c, [[3.5, -4.2], [3.4, -7.4]], L.pants, 1.6); shape(c, 'M.2-2.4L2.8-2.4L2.6-.6L.6-.6Z', L.dark, 0.5); c.restore(); for (const x of [-0.7, 3.5]) ell(c, x, -4.1, 0.95, 0.95, '#ffd93d', INK, 0.55); };
-const JACKETS = [
+export const JACKETS = [
   (c, C, L) => { overalls(c, L); shape(c, 'M-3-6.8C-1-5.6 2.4-5.6 4.2-6.6L3.4-5.2L1.6-3.6L.4-5.2C-1.2-5.2-2.6-5.6-3-6.8Z', '#ffc93d', 0.8); },
   (c, C, L) => { shape(c, BODY, L.pants, 1.3); c.save(); c.clip(new Path2D(BODY)); c.fillStyle = 'rgba(0,0,0,.16)'; c.fillRect(-7, -7.5, 3.2, 11); line(c, [[1.6, -7], [1.6, 2]], '#dfe8f5', 0.8); c.fillStyle = '#5b3420'; c.fillRect(-7, -0.6, 14, 1.6); rr(c, 0.6, -0.8, 2.2, 2, 0.4, '#ffd457', INK, 0.5); c.restore(); badge(c, -1.6, -3.4, 1.3); shape(c, 'M-3.4-6.6C-1-5 2.6-5 4.6-6.4C4.4-4.6 2.6-3.8.4-3.9C-1.6-4-3.2-5-3.4-6.6Z', '#ff8a2a', 0.8); },
-  (c, C, L) => overalls(c, L, 'stripes'), (c, C, L) => overalls(c, L), (c, C, L) => overalls(c, L, 'purple'),
+  (c, C, L) => overalls(c, L, 'stripes'), SHMOO.jacket, (c, C, L) => overalls(c, L, 'purple'),
   (c, C, L) => { overalls(c, L); },
   ...F_JACKETS,
 ];
@@ -109,7 +108,6 @@ export function drawHero(ctx, A, o) {
   const nk = up(0.7, shY - 0.2); ctx.restore();
   const hx = nk[0] * bs, hy = (nk[1] - P.bob) * bs - 5.4 * hs; ctx.save(); ctx.translate(hx, hy); ctx.rotate(P.lean * 0.4 - (o.swim || 0) * 0.74 + (o.anim === 'idle' ? Math.sin(T * 0.05 + ch) * 0.025 : 0)); ctx.scale(hs, hs); 
   if (ch === 8) swing(ctx, ch, L, wind, lift, wob, col);
-  if (ch === 3) { const tail = [[-5, 1.6], [-8 - wind * 2.4, 1.6 - lift * 0.5 + wob * 0.3], [-8.6 - wind * 5, 5 - wind * 4 - lift + wob], [-7 - wind * 7.4, 10 - wind * 8 - lift * 1.6 + wob * 1.6]]; const q = (w, k) => { ctx.strokeStyle = k; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(...tail[0]); ctx.bezierCurveTo(...tail[1], ...tail[2], ...tail[3]); ctx.stroke(); }; q(4.4, INK); q(3, col(L.hair)); ctx.setLineDash([0.9, 1.5]); q(2.6, col('#e07a3a')); ctx.setLineDash([]); ell(ctx, ...tail[3], 1.5, 1.4, col('#2fb35a'), INK, 0.8); }
   A.put(ctx, head, -15, -16); ctx.restore();
   ctx.save(); ctx.scale(bs, bs); ctx.translate(0, -P.bob); arm(3.2, P.fh, false); ctx.restore();
   ctx.restore();

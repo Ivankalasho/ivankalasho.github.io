@@ -12,7 +12,7 @@ export class PusoyMatch {
   constructor(host, o = {}) {
     this.host = host; this.run = ++host.run; this.clock = 0; this.v = 0; this.n = 0; const v = Array.isArray(o.vals) ? o.vals : [], start = whole(o.start, 50000);
     this.o = { vals: [0, 1, 2].map((k) => whole(v[k], 2500)), start }; this.pots = {}; for (const k of POTS) if (o[k]) this.pots[k] = { ante: whole(o[k].ante, 1000), seed: whole(o[k].seed, 1000), v: 0, put: [], fresh: true }; this.col = { r: Math.max(1, Math.min(13, o.col?.r | 0 || 1)), red: o.col?.red !== false };
-    this.seats = []; this.log = []; this.sent = 0; this.phase = 'show'; this.pick = -1; this.rec = null; this.bench = new Set();
+    this.seats = []; this.log = []; this.sent = 0; this.phase = 'show'; this.pick = -1; this.rec = null; this.bench = new Set(); this.muck = new Set(); this.mucks = 0;
     for (const pid of o.out || []) { const s = host.slots.get(pid); if (s) this.bench.add(s.uid || s.pid); }
     const own = new Map((o.seats || []).map((q) => [q.pid, whole(q.start, start)])), order = [...host.slots.values()].filter((s) => !this.bench.has(s.uid || s.pid)).sort((a, b) => own.has(b.pid) - own.has(a.pid)); for (const s of order.slice(0, SEATS)) this.sit(s, own.get(s.pid) ?? start); this.deal();
   }
@@ -25,10 +25,18 @@ export class PusoyMatch {
   deal() {
     // Somebody new sits down if there's a chair, with the same money everybody else was given
     for (const s of this.host.slots.values()) if (this.at(s.pid) < 0 && !this.bench.has(s.uid || s.pid) && this.seats.filter((q) => !q.gone).length < SEATS) this.sit(s, this.o.start);
-    if (this.seats.filter((s) => !s.gone).length < NEED) return 'You need at least two players.'; const deck = shuffle([...Array(52).keys()]), rec = { n: ++this.n, put: {}, lines: [], sw: -1, win: {}, half: [], net: [] };
+    if (this.seats.filter((s) => !s.gone).length < NEED) return 'You need at least two players.'; const deck = shuffle([...Array(52).keys()]), rec = { n: ++this.n, put: {}, lines: [], sw: -1, win: {}, half: [], net: [] }; this.muck.clear(); this.was = {};
     this.seats.forEach((s, i) => { Object.assign(s, { in: !s.gone, hand: s.gone ? [] : deck.splice(-13).sort((a, b) => a - b), lines: null, ok: false, think: 150 + Math.floor(Math.random() * 260) }); });
-    for (const k of POTS) { const P = this.pots[k]; if (!P) continue; const a = rec.put[k] = P.ante + (P.fresh ? P.seed : 0); P.fresh = false; for (const i of this.playing) { this.seats[i].bal -= a; P.put[i] = (P.put[i] || 0) + a; P.v += a; } } this.rec = rec; this.phase = 'set'; this.pick = -1; this.push(); return null;
+    for (const k of POTS) { const P = this.pots[k]; if (!P) continue; const a = rec.put[k] = P.ante + (P.fresh ? P.seed : 0); this.was[k] = P.fresh; P.fresh = false; for (const i of this.playing) { this.seats[i].bal -= a; P.put[i] = (P.put[i] || 0) + a; P.v += a; } } this.rec = rec; this.phase = 'set'; this.pick = -1; this.push(); return null;
   }
+  // Voting to muck a hand. It's secret: nobody else's phone is told anything until every person who was dealt in has voted. Then
+  // everything that went into the pots comes back and the cards are dealt again. Computer players go along with the people.
+  get voters() { return this.playing.filter((i) => !this.seats[i].bot); }
+  vote(i, on) {
+    if (this.phase !== 'set' || !this.seats[i].in) return 'This hand is over'; if (on === this.muck.has(i)) return null; if (on) this.muck.add(i); else this.muck.delete(i);
+    if (this.voters.every((q) => this.muck.has(q)) && this.seats.filter((s) => !s.gone).length >= NEED) this.redeal(); else { const s = this.host.slots.get(this.seats[i].pid); if (s?.link) s.link.send(this.view(i)); } return null;
+  }
+  redeal() { for (const k of POTS) { const P = this.pots[k], a = this.rec.put[k]; if (!P) continue; for (const i of this.playing) { this.seats[i].bal += a; P.put[i] -= a; P.v -= a; } P.fresh = this.was[k]; } this.log.push({ muck: this.n-- }); this.mucks++; this.deal(); }
   set(i, l) {
     const s = this.seats[i]; if (this.phase !== 'set' || !s.in) return 'This hand is over'; if (!Array.isArray(l) || l.length !== 3 || !l.every((q, k) => Array.isArray(q) && q.length === SIZE[k])) return 'Put 3 on top, 5 in the middle and 5 on the bottom.';
     const all = l.flat(); if (new Set(all).size !== 13 || !all.every((c) => s.hand.includes(c))) return 'Those aren\'t your cards.'; const bad = wrongOrder(l); if (bad) return bad[1]; s.lines = l.map((q) => [...q]); s.ok = true; if (this.playing.every((q) => this.seats[q].ok)) this.show(); else this.push(); return null;
@@ -60,12 +68,12 @@ export class PusoyMatch {
   }
 
   // ------------------------------------------------------------ people and messages
-  client(slot, m) { if (m.k !== 'Pa' || m.run !== this.run) return; const i = this.at(slot.pid); let no = null; if (m.a === 'col') { const p = this.seats[this.pick]; no = i >= 0 && i === this.pick ? this.color(m.r, m.red) : p?.gone && slot.link?.local ? this.color(m.r, m.red) : 'The winner picks the card'; } else if (i < 0) return; else if (m.a === 'done') no = this.set(i, m.l); else if (m.a === 'undo' && this.phase === 'set' && this.seats[i].ok) { this.seats[i].ok = false; this.push(); } if (no) slot.link.send({ k: 'Px', run: this.run, why: no }); }
+  client(slot, m) { if (m.k !== 'Pa' || m.run !== this.run) return; const i = this.at(slot.pid); let no = null; if (m.a === 'col') { const p = this.seats[this.pick]; no = i >= 0 && i === this.pick ? this.color(m.r, m.red) : p?.gone && slot.link?.local ? this.color(m.r, m.red) : 'The winner picks the card'; } else if (i < 0) return; else if (m.a === 'muck') no = this.vote(i, !!m.on); else if (m.a === 'done') no = this.set(i, m.l); else if (m.a === 'undo' && this.phase === 'set' && this.seats[i].ok) { this.seats[i].ok = false; this.push(); } if (no) slot.link.send({ k: 'Px', run: this.run, why: no }); }
   enter(slot) { const i = this.seats.findIndex((s) => s.gone && s.uid && s.uid === slot.uid), k = this.at(slot.pid); if (i >= 0) { Object.assign(this.seats[i], { gone: false, pid: slot.pid, name: slot.name, char: slot.char }); this.sendLog(slot); this.push(); } else { this.sendLog(slot); slot.link.send(this.view(k)); } }
   drop(pid) { const i = this.at(pid); if (i < 0) return; const s = this.seats[i]; s.gone = true; s.pid = -1 - i; s.away = this.clock; this.push(); }
   view(i) {
     const show = this.phase === 'show' && this.rec?.net.length, me = this.seats[i];
-    return { k: 'Ps', run: this.run, v: this.v, n: this.n, i, ph: this.phase, vals: this.o.vals, start: this.o.start, pots: this.left(), col: this.col, pick: this.pick, s: this.seats.map((s) => ({ p: s.pid, n: s.name, c: s.char, b: s.bot, g: s.gone, in: s.in, ok: s.ok, m: s.bal, st: s.start, bu: s.buy })), h: me?.in ? me.hand : [], l: me?.ok ? me.lines : null, ...(show ? { H: this.seats.map((s) => (s.in ? s.lines : null)), rec: this.rec } : {}) };
+    return { k: 'Ps', run: this.run, v: this.v, n: this.n, i, ph: this.phase, vals: this.o.vals, start: this.o.start, pots: this.left(), col: this.col, pick: this.pick, s: this.seats.map((s) => ({ p: s.pid, n: s.name, c: s.char, b: s.bot, g: s.gone, in: s.in, ok: s.ok, m: s.bal, st: s.start, bu: s.buy })), h: me?.in ? me.hand : [], l: me?.ok ? me.lines : null, mu: this.mucks, mv: this.phase === 'set' && this.muck.has(i), ...(show ? { H: this.seats.map((s) => (s.in ? s.lines : null)), rec: this.rec } : {}) };
   }
   // The ledger only ever grows, so each phone is sent just the new lines, and all of them when it joins.
   sendLog(slot) { const send = (from, to) => { for (let a = from; a < this.log.length; a += 12) for (const l of to) l.send({ k: 'Pl', run: this.run, a, l: this.log.slice(a, a + 12) }); }; if (slot) { send(0, [slot.link]); return; } const all = [...this.host.slots.values()].map((s) => s.link).filter(Boolean); send(this.sent, all); this.sent = this.log.length; }

@@ -17,7 +17,7 @@ export class KartMatch {
     const sp = this.A.spawns[i % this.A.spawns.length], q = { pid: s.pid, bal: late ? 2 : BALLOONS, pops: 0, ghost: false, item: null, hitT: -999, out: 0, name: s.name, char: s.char, bot: !!s.bot, q: -1 };
     if (was) { for (const k of ['bal', 'pops', 'ghost', 'hitT', 'out']) q[k] = was[k]; this.past.delete(s.uid); }
     q.ps = { pid: s.pid, x: sp[0], y: 0, z: sp[1], a: sp[2], sp: 0, star: 0, ram: 0, ghost: q.ghost }; this.ks.set(s.pid, q);
-    if (s.bot) { q.brain = new KartBot(s.pid, s.char); q.brain.k.reset(...sp); q.raw = packKart(q.brain.k); } else { const k = new Kart(s.pid, s.char); k.reset(...sp); q.raw = packKart(k); s.link.send({ k: 'Kgo', run: this.run, arena: this.idx, t: this.t, x: sp[0], z: sp[1], a: sp[2], late, st: this.table() }); }
+    if (s.bot) { q.brain = new KartBot(s.pid, s.char); q.brain.k.reset(...sp); q.raw = packKart(q.brain.k); } else { const k = new Kart(s.pid, s.char); k.reset(...sp); q.raw = packKart(k); s.link?.send({ k: 'Kgo', run: this.run, arena: this.idx, t: this.t, x: sp[0], z: sp[1], a: sp[2], late, st: this.table() }); }
     return q;
   }
   table() { return [...this.ks.values()].map((q) => [q.pid, q.bal, q.ghost ? 1 : 0, q.pops, q.item ? q.item.kind : -1]); }

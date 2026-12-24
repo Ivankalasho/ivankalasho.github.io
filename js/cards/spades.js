@@ -3,7 +3,7 @@
 import { suit, rank, SUITS } from './rules.js';
 
 export const hi = (c) => (rank(c) === 1 ? 14 : rank(c)), isSpade = (c) => suit(c) === 0, SUIT_NAMES = ['spades', 'hearts', 'clubs', 'diamonds'];
-export const NIL = 1, BLIND = 2, NIL_PTS = [0, 100, 200], BAG_LIMIT = 10, BEHIND = 100; // you can only go blind when you're this far behind
+export const NIL = 1, BLIND = 2, NIL_PTS = [0, 100, 200], BAG_LIMIT = 10, BAG_COST = 100, BEHIND = 100; // you can only go blind when you're this far behind
 // Does this card beat the one that is winning so far?
 export const beats = (c, best) => (suit(c) === suit(best) ? hi(c) > hi(best) : isSpade(c));
 // t: [[who, card], …] in the order they were played. Gives back who is winning.
@@ -24,7 +24,7 @@ export function scoreSide({ call, who, bags = 0 }, o) {
   const won = who.reduce((a, s) => a + (s.nil ? 0 : s.won), 0), spill = who.reduce((a, s) => a + (s.nil ? s.won : 0), 0), lines = [], made = won >= call; let over = spill;
   if (call) { lines.push([made ? 'call' : 'set', made ? call * 10 : -call * 10]); if (made) over += won - call; }
   who.forEach((s, k) => { if (s.nil) lines.push([s.won ? 'bust' : 'nil', s.won ? -NIL_PTS[s.nil] : NIL_PTS[s.nil], k, s.nil]); });
-  if (over) lines.push(['over', over]); let b = bags; if (o.bags) { b += over; while (b >= BAG_LIMIT) { b -= BAG_LIMIT; lines.push(['bags', -100]); } }
+  if (over) lines.push(['over', over]); let b = bags; if (o.bags) { b += over; const at = o.bagAt || BAG_LIMIT, full = Math.floor(b / at); b -= full * at; if (full) lines.push(['bags', -full * (o.bagCost || BAG_COST), full * at]); }
   return { won, made, over, bags: b, lines, pts: lines.reduce((a, q) => a + q[1], 0) };
 }
 

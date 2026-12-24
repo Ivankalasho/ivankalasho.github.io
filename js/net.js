@@ -66,66 +66,96 @@ class Link {
   close() { this.end(); }
 }
 
+// Everybody who calls this phone: two channels from the same try become one Link.
+function answer(peer, onLink) {
+  const links = new Map(); peer.on('connection', (c) => {
+    const key = c.peer + ':' + (c.metadata?.n || 0); // one entry per try, so a failed try can't close a later one
+    let l = links.get(key); if (!l || l.closed) { l = new Link(key); links.set(key, l); }
+    const kind = c.label === 'u' ? 'u' : 'r'; l.attach(c, kind); if (kind === 'r') c.on('open', () => { l.open = true; onLink(l); });
+  });
+}
+const wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
 export async function openRoom(onLink, onStatus = () => {}) {
-  if (LOCAL) return localHost(onLink);
-  await loadPeer();
-  for (let tries = 0; tries < 5; tries++) {
-    const code = makeCode();
-    try { return await hostOnce(code, onLink, onStatus, await peerOptions()); } catch (e) { if (e.type !== 'unavailable-id') throw e; }
-  }
+  if (!LOCAL) await loadPeer();
+  for (let tries = 0; tries < 5; tries++) { const code = makeCode(); try { return await door(code, onLink, onStatus); } catch (e) { if (e.type !== 'unavailable-id') throw e; } }
   throw new Error('busy');
 }
 
-function hostOnce(code, onLink, onStatus, options) {
+// The room's code is the name the host's phone answers to. { code, close: hang up on everybody, release: stop answering but keep talking, refresh }
+async function door(code, onLink, onStatus = () => {}) {
+  if (LOCAL) { const d = localDoor(PREFIX + code, onLink); return { code, ...d }; } const options = await peerOptions();
   return new Promise((ok, no) => {
-    const peer = new window.Peer(PREFIX + code, options);
-    const links = new Map();
-    let ready = false, closing = false, wait = 2500, again = 0;
+    const peer = new window.Peer(PREFIX + code, options); let ready = false, closing = false, again = 0, pause = 2500;
     const timer = setTimeout(() => { if (!ready) { peer.destroy(); no(new Error('timeout')); } }, 15000);
-    peer.on('open', () => { if (ready) { onStatus('online'); return; } ready = true; clearTimeout(timer); ok({ code, close: () => { closing = true; peer.destroy(); },
+    peer.on('open', () => { if (ready) { onStatus('online'); return; } ready = true; clearTimeout(timer); ok({ code, close: () => { closing = true; peer.destroy(); }, release: () => { closing = true; clearTimeout(again); if (!peer.destroyed) peer.disconnect(); },
       // After the phone was asleep the line to the matchmaker is dead even if it doesn't look it. Open a new one under the same code; friends already in stay connected.
-      refresh: () => { if (closing || peer.destroyed) return; wait = 50; if (peer.disconnected) back(); else peer.disconnect(); } }); });
-    const back = () => { clearTimeout(again); again = setTimeout(() => { if (closing || peer.destroyed || !peer.disconnected) return; try { peer.reconnect(); } catch { /* retry on next event */ } }, wait); wait = 2500; };
-    peer.on('error', (e) => { if (!ready) { clearTimeout(timer); peer.destroy(); no(e); } });
+      refresh: () => { if (closing || peer.destroyed) return; pause = 50; if (peer.disconnected) back(); else peer.disconnect(); } }); });
+    const back = () => { clearTimeout(again); again = setTimeout(() => { if (closing || peer.destroyed || !peer.disconnected) return; try { peer.reconnect(); } catch { /* retry on next event */ } }, pause); pause = 2500; };
+    peer.on('error', (e) => { if (!ready) { clearTimeout(timer); peer.destroy(); no(e); } else if (e.type === 'unavailable-id') onStatus('taken'); });
     // Losing the matchmaking server doesn't drop friends who are already connected; keep trying so new ones can still join.
-    peer.on('disconnected', () => { if (!ready || closing || peer.destroyed) return; onStatus('offline'); back(); });
-    peer.on('connection', (c) => {
-      const key = c.peer + ':' + (c.metadata?.n || 0); // one entry per try, so a failed try can't close a later one
-      let l = links.get(key);
-      if (!l || l.closed) { l = new Link(key); links.set(key, l); }
-      const kind = c.label === 'u' ? 'u' : 'r';
-      l.attach(c, kind);
-      if (kind === 'r') c.on('open', () => { l.open = true; onLink(l); });
-    });
+    peer.on('disconnected', () => { if (!ready || closing || peer.destroyed) return; onStatus('offline'); back(); }); answer(peer, onLink);
   });
+}
+
+// For a phone that takes over a room: answers to its code as soon as the last host's phone has let go of it, and to a second name until then.
+const SIDE = '-b';
+export function holdDoor(code, onLink, onStatus = () => {}) {
+  const got = []; let over = false; const each = (f) => got.forEach((d) => d[f]?.());
+  for (const name of [code, code + SIDE]) (async () => { while (!over) { try { const d = await door(name, onLink, name === code ? onStatus : undefined); if (over) d.release(); got.push(d); return; } catch { await wait(3000); } } })();
+  return { code, close: () => { over = true; each('close'); }, release: () => { over = true; each('release'); }, refresh: () => each('refresh') };
+}
+
+// This phone's own name on the network. Other phones in the room can call it, and it can call them, so nothing depends on the host's phone.
+// onId tells the name, and again if the network ever gives it a new one.
+export async function station(onLink, onId) {
+  if (LOCAL) { const id = 'p' + Math.random().toString(36).slice(2), d = localDoor(PREFIX + id, onLink); onId(id); return { call: (to) => localCall(PREFIX + to), refresh() {}, close: d.close }; }
+  await loadPeer(); let peer = null, over = false, n = 0; const old = [];
+  const make = async () => {
+    const options = await peerOptions(); if (over) return; const p = peer = new window.Peer(options); let ready = false, bad = 0; old.push(p); answer(p, onLink); p.on('open', (id) => { ready = true; bad = 0; if (p === peer) onId(id); });
+    p.on('error', (e) => { if (over || p !== peer) return; if (!ready || e.type === 'unavailable-id') { peer = null; if (ready) p.disconnect(); else p.destroy(); setTimeout(make, 3000); } });
+    p.on('disconnected', () => { if (over || p !== peer || p.destroyed) return; setTimeout(() => { if (over || p !== peer || p.destroyed || !p.disconnected) return; try { p.reconnect(); } catch { /* the next event tries again */ } }, bad++ ? 3000 : 50); });
+  };
+  await make();
+  return {
+    call: (id) => new Promise((ok, no) => {
+      if (!peer?.open) { no(new Error('offline')); return; } const l = new Link(id), o = { serialization: 'json', metadata: { n: 'c' + ++n } }, r = peer.connect(id, { ...o, label: 'r', reliable: true }), u = peer.connect(id, { ...o, label: 'u', reliable: false }); if (!r || !u) { no(new Error('offline')); return; }
+      const t = setTimeout(() => { l.end(); no(new Error('no answer')); }, 9000); l.attach(r, 'r'); l.attach(u, 'u'); r.on('open', () => { clearTimeout(t); l.open = true; ok(l); }); l.onclose = () => { clearTimeout(t); no(new Error('closed')); };
+    }),
+    refresh: () => { if (peer && !peer.destroyed && !peer.disconnected) peer.disconnect(); }, close: () => { over = true; for (const p of old) p.destroy(); },
+  };
 }
 
 // Keeps trying until it works, `stop()` is called, or two minutes pass: the host has often just switched apps to send the code.
 // onStatus: 'looking' | 'missing' (nobody answers to that code yet) | 'found' (talking, now connecting) | 'blocked' (found, but the networks won't connect) | 'offline'
-export function joinRoom(code, onStatus = () => {}) {
-  if (LOCAL) return { done: localJoin(code), stop() {} };
+// keep: this phone was in that room a moment ago, so it's worth waiting even if nobody answers
+export function joinRoom(code, onStatus = () => {}, keep = false) {
+  if (LOCAL) { let off = false; const go = (n) => localJoin(code).catch((e) => { if (off || !n) throw e; return go(n - 1); }); return { done: go(keep ? 15 : 0), stop() { off = true; } }; }
   let quit = () => {}, stopped = false;
   const done = (async () => {
     await loadPeer(); const options = await peerOptions();
     return new Promise((ok, no) => {
-      let peer = null, cur = null, n = 0, over = false, blocked = 0, tick = 0, seen = 'timeout'; const start = Date.now();
+      let peer = null, cur = null, alt = null, n = 0, over = false, blocked = 0, tick = 0, seen = 'timeout'; const start = Date.now();
       const say = (t) => { seen = t; onStatus(t); };
-      const finish = (e, link) => { if (over) return; over = true; clearInterval(tick); if (link) { ok(link); return; } if (cur) cur.link.end(); if (peer) peer.destroy(); no(Object.assign(new Error(e), { type: e })); };
+      const finish = (e, link) => { if (over) return; over = true; clearInterval(tick); for (const c of [cur, alt]) if (c && c.link !== link) c.link.end(); if (link) { ok(link); return; } if (peer) peer.destroy(); no(Object.assign(new Error(e), { type: e })); };
       quit = () => finish('stopped'); if (stopped) { quit(); return; }
       const attempt = () => {
-        if (over || !peer.open) return; if (cur) cur.link.end();
-        const link = new Link(PREFIX + code), c = cur = { link, at: Date.now(), found: false }, opts = { serialization: 'json', metadata: { n: ++n } };
-        const r = peer.connect(PREFIX + code, { ...opts, label: 'r', reliable: true }), u = peer.connect(PREFIX + code, { ...opts, label: 'u', reliable: false }); if (!r || !u) { cur = null; return; }
+        if (over || !peer.open) return; if (cur) cur.link.end(); cur = dial(PREFIX + code, () => cur);
+      };
+      // A phone that has just taken the room over answers to a second name until the first one is free
+      const dial = (to, mine) => {
+        const link = new Link(to), c = { link, at: Date.now(), found: false }, opts = { serialization: 'json', metadata: { n: ++n } };
+        const r = peer.connect(to, { ...opts, label: 'r', reliable: true }), u = peer.connect(to, { ...opts, label: 'u', reliable: false }); if (!r || !u) return null;
         c.r = r; link.attach(r, 'r'); link.attach(u, 'u');
-        r.on('open', () => { if (over || cur !== c) return; const end = link.end.bind(link), p = peer; link.end = () => { end(); setTimeout(() => p.destroy(), 200); }; link.open = true; finish(null, link); });
+        r.on('open', () => { if (over || mine() !== c) return; const end = link.end.bind(link), p = peer; link.end = () => { end(); setTimeout(() => p.destroy(), 200); }; link.open = true; setTimeout(() => { if (!p.destroyed) p.disconnect(); }, 6000); finish(null, link); }); return c;
       };
       const connect = () => {
-        if (peer) peer.destroy(); cur = null; const p = peer = new window.Peer(options); p.madeAt = Date.now();
+        if (peer) peer.destroy(); cur = alt = null; const p = peer = new window.Peer(options); p.madeAt = Date.now();
         p.on('open', () => { if (p === peer) attempt(); });
         p.on('error', (e) => {
           if (over || p !== peer) return;
           if (e.type === 'browser-incompatible') finish(e.type);
-          else if (e.type === 'peer-unavailable') { if (cur && !cur.found && Date.now() - cur.at > 2500) { say('missing'); cur.link.end(); cur = null; } }
+          else if (e.type === 'peer-unavailable') { if (String(e.message).includes(SIDE)) { alt?.link.end(); alt = null; } else if (cur && !cur.found && Date.now() - cur.at > 2500) { say('missing'); cur.link.end(); cur = null; } }
           else if (!cur?.found) say('offline');
         });
       };
@@ -134,7 +164,7 @@ export function joinRoom(code, onStatus = () => {}) {
         if (over) return; const now = Date.now(); if (now - start > 120000) { finish(seen); return; }
         if (!peer.open) { if (now - peer.madeAt > 8000 || (peer.disconnected && now - peer.madeAt > 2500)) { say('offline'); connect(); } return; }
         if (!cur) { attempt(); return; }
-        const age = now - cur.at; if (!cur.found && cur.r.peerConnection?.remoteDescription) { cur.found = true; cur.at = now; if (!blocked) say('found'); return; }
+        const age = now - cur.at; if (!alt && !cur.found && age > 2500) alt = dial(PREFIX + code + SIDE, () => alt); else if (alt && (alt.link.closed || now - alt.at > 14000)) { alt.link.end(); alt = null; } if (!cur.found && cur.r.peerConnection?.remoteDescription) { cur.found = true; cur.at = now; if (!blocked) say('found'); return; }
         if (cur.found ? age > 20000 || cur.link.closed : age > 9000 || cur.link.closed) { if (cur.found) { blocked++; say('blocked'); } else say('missing'); attempt(); }
       }, 500);
     });
@@ -143,29 +173,26 @@ export function joinRoom(code, onStatus = () => {}) {
 }
 
 // ---------------------------------------------------------------- same-browser channel
-function localHost(onLink) {
-  const code = makeCode();
-  const ch = new BroadcastChannel(PREFIX + code), links = new Map();
+function localDoor(name, onLink) {
+  const ch = new BroadcastChannel(name), links = new Map();
   ch.onmessage = ({ data }) => {
-    if (data.to !== 'host') return;
-    let l = links.get(data.from);
+    if (data.to !== 'host') return; let l = links.get(data.from);
     if (data.k === 'hi') {
-      l = new Link(data.from); l.open = true;
-      l.send = l.sendFast = (m) => ch.postMessage({ to: data.from, m });
+      if (shut) return; l = new Link(data.from); l.open = true; l.send = l.sendFast = (m) => { if (!l.closed) ch.postMessage({ to: data.from, m }); };
       l.end = () => { if (l.closed) return; l.closed = true; ch.postMessage({ to: data.from, k: 'bye' }); l.onclose(); };
       links.set(data.from, l); ch.postMessage({ to: data.from, k: 'ok' }); onLink(l);
     } else if (l && data.k === 'bye') l.end(); else if (l && !l.closed) l.onmsg(data.m);
-  };
-  return { code, close: () => { for (const l of links.values()) l.end(); ch.close(); } };
+  }; let shut = false;
+  return { close: () => { for (const l of links.values()) l.end(); ch.close(); }, release: () => { shut = true; } };
 }
-function localJoin(code) {
+const localJoin = (code) => localCall(PREFIX + code).catch(() => localCall(PREFIX + code + SIDE));
+function localCall(name) {
   return new Promise((ok, no) => {
-    const me = Math.random().toString(36).slice(2), ch = new BroadcastChannel(PREFIX + code), l = new Link('host');
-    const timer = setTimeout(() => no(Object.assign(new Error('none'), { type: 'peer-unavailable' })), 1500);
-    l.send = l.sendFast = (m) => ch.postMessage({ to: 'host', from: me, m });
+    const me = Math.random().toString(36).slice(2), ch = new BroadcastChannel(name), l = new Link('host');
+    const timer = setTimeout(() => { ch.close(); no(Object.assign(new Error('none'), { type: 'peer-unavailable' })); }, 1500);
+    l.send = l.sendFast = (m) => { if (!l.closed) ch.postMessage({ to: 'host', from: me, m }); };
     l.end = () => { if (l.closed) return; l.closed = true; ch.postMessage({ to: 'host', from: me, k: 'bye' }); l.onclose(); };
-    ch.onmessage = ({ data }) => { if (data.to !== me) return; if (data.k === 'ok') { clearTimeout(timer); l.open = true; ok(l); } else if (data.k === 'bye') { l.closed = true; l.onclose(); } else l.onmsg(data.m); };
+    ch.onmessage = ({ data }) => { if (data.to !== me) return; if (data.k === 'ok') { clearTimeout(timer); l.open = true; ok(l); } else if (data.k === 'bye') { if (l.closed) return; l.closed = true; l.onclose(); } else if (!l.closed) l.onmsg(data.m); };
     ch.postMessage({ to: 'host', from: me, k: 'hi' });
-    addEventListener('pagehide', () => l.end());
   });
 }
