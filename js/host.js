@@ -11,6 +11,8 @@ import { Bot } from './bot.js';
 import { packPlayer, unpackPlayer } from './wire.js';
 import { KartMatch } from './kart/kworld.js';
 import { ARENAS } from './kart/arenas.js';
+import { GunMatch } from './gun/gworld.js';
+import { GunBot } from './gun/gbot.js';
 import { CardMatch } from './cards/cworld.js';
 import { PusoyMatch } from './cards/pworld.js';
 import { SpadesMatch, CHAIRS } from './cards/sworld.js';
@@ -27,8 +29,8 @@ import { Kart } from './kart/kart.js';
 import { KartBot } from './kart/kbot.js';
 
 // Everything a game is made of, and what each part leaves out because the next phone can make it again
-const KINDS = { World: [World, 'def', 'S', 'L'], SeaWorld: [SeaWorld, 'def', 'S', 'L', 'alive'], Bot: [Bot], SeaBot: [SeaBot], Player: [Player], Diver: [Diver], KartMatch: [KartMatch, 'host', 'A'], KartBot: [KartBot, 'field'], Kart: [Kart], CardMatch: [CardMatch, 'host'], PusoyMatch: [PusoyMatch, 'host'], SpadesMatch: [SpadesMatch, 'host'], GammonMatch: [GammonMatch, 'host'], BonesMatch: [BonesMatch, 'host'], LastMatch: [LastMatch, 'host'], FakerMatch: [FakerMatch, 'host'] };
-const KEEP = ['phase', 'sel', 'run', 'frame', 'clock', 'lives', 'coins', 'rules', 'progress', 'talk', 'said', 'start', 'order', 'last', 'endIn', 'wipeT', 'restartIn', 'past', 'fin', 'world', 'km', 'cm'], WHO = ['pid', 'uid', 'name', 'char', 'bot', 'stats', 'done', 'left', 'wins', 'kwins', 'ps', 'raw', 'outAt'];
+const KINDS = { World: [World, 'def', 'S', 'L'], SeaWorld: [SeaWorld, 'def', 'S', 'L', 'alive'], Bot: [Bot], SeaBot: [SeaBot], Player: [Player], Diver: [Diver], KartMatch: [KartMatch, 'host', 'A'], KartBot: [KartBot, 'field'], Kart: [Kart], CardMatch: [CardMatch, 'host'], PusoyMatch: [PusoyMatch, 'host'], SpadesMatch: [SpadesMatch, 'host'], GammonMatch: [GammonMatch, 'host'], BonesMatch: [BonesMatch, 'host'], LastMatch: [LastMatch, 'host'], FakerMatch: [FakerMatch, 'host'], GunMatch: [GunMatch, 'host'], GunBot: [GunBot] };
+const KEEP = ['phase', 'sel', 'run', 'frame', 'clock', 'lives', 'coins', 'rules', 'progress', 'talk', 'said', 'start', 'order', 'last', 'endIn', 'wipeT', 'restartIn', 'past', 'fin', 'world', 'km', 'cm'], WHO = ['pid', 'uid', 'name', 'char', 'bot', 'stats', 'done', 'left', 'wins', 'kwins', 'gwins', 'ps', 'raw', 'outAt'];
 
 const SAVE = 'stogie-squad-progress';
 const newStats = () => ({ score: 0, coins: 0, kills: 0, rescues: 0, bubbles: 0, order: 0, height: -1 });
@@ -79,7 +81,7 @@ export class Host {
     const re = !!m.re && m.pid === slot.pid; link.send({ k: 'welcome', pid: slot.pid, code: this.code, uid: slot.uid, re }); this.sendLobby(); this.sendMap(link); for (let i = 0; i < this.talk.length; i += 12) link.send({ k: 'chats', l: this.talk.slice(i, i + 12) });
     if (this.phase === 'play') { if (!re || m.run !== this.run || !slot.ps) this.sendStart(slot, true); }
     else if (this.phase === 'arena') { if (!re || m.at !== 'arena') link.send({ k: 'Ka' }); }
-    else if (this.phase === 'kart') { if (!re || m.run !== this.run || !this.km.ks.has(slot.pid)) { this.km.enter(slot, slot.pid, true); this.km.check(); } }
+    else if (this.phase === 'kart' || this.phase === 'gun') { if (!re || m.run !== this.run || !this.km.ks.has(slot.pid)) { this.km.enter(slot, slot.pid, true); this.km.check(); } }
     else if (this.phase === 'cards') this.cm.enter(slot);
     else if (re && this.fin && m.at !== 'end' && /results$/.test(this.phase)) link.send(this.fin);
   }
@@ -87,7 +89,7 @@ export class Host {
   people() { return [...this.slots.values()].filter((s) => !s.bot && s.uid).map((s) => s.uid); }
   // Changes whenever there is something new worth passing on
   mark() { return JSON.stringify([this.phase, this.run, this.cm ? this.cm.v : this.world || this.km ? this.frame : 0, this.said, this.sel, this.lives, this.coins, this.progress.unlocked, [...this.slots.values()].map((s) => [s.pid, s.uid, s.name, s.char, !!s.bot])]); }
-  live() { return this.phase === 'play' || this.phase === 'kart'; }
+  live() { return this.phase === 'play' || this.phase === 'kart' || this.phase === 'gun'; }
   freeze() { const o = { code: this.code, slots: [...this.slots.values()].map((s) => Object.fromEntries(WHO.map((k) => [k, s[k]]))) }; for (const k of KEEP) o[k] = this[k]; if (this.world?.pack) o.sea = this.world.pack(); return JSON.stringify(pack(o, KINDS)); }
   // t: how far the game had got on this phone, which may be a moment later than the last word from the old host
   static thaw(text, t = -1e9) {
@@ -96,14 +98,14 @@ export class Host {
     const P = h.progress; P.unlocked = Math.max(P.unlocked | 0, mine.unlocked); for (const [k, l] of Object.entries(mine.gold || {})) P.gold[k] = Array.from({ length: Math.max(l.length, P.gold[k]?.length || 0) }, (_, i) => l[i] || P.gold[k]?.[i] || 0); P.best = { ...mine.best, ...P.best };
     for (const s of o.slots) h.slots.set(s.pid, { bot: null, done: false, left: 0, wins: 0, ps: null, ...s, link: null, q: -1, seen: h.clock || 0 });
     const W = h.world; if (W) { W.S = h.session(); W.def = h.sea ? seaDef() : LEVELS[h.sel]; if (h.sea) { W.L = new SeaLevel(W.def); W.alive = []; SeaWorld.unpack(W.L, o.sea || {}); } else { W.L = new Level(W.def); for (const [k, v] of W.diffs) W.L.set(k % W.L.w, Math.floor(k / W.L.w), v); } if (t > W.t && t < W.t + 1200) W.t = t; }
-    if (h.km) { h.km.host = h; h.km.A = ARENAS[h.km.idx]; if (t > h.km.t && t < h.km.t + 1200) h.km.t = t; } if (h.cm) { h.cm.host = h; h.cm.v += 1000; } return h;
+    if (h.km) { h.km.host = h; if (h.km.wake) h.km.wake(h); else h.km.A = ARENAS[h.km.idx]; if (t > h.km.t && t < h.km.t + 1200) h.km.t = t; } if (h.cm) { h.cm.host = h; h.cm.v += 1000; } return h;
   }
   // Somebody who was already in, on the line they already have to this phone
   adopt(uid, link) { const s = [...this.slots.values()].find((q) => q.uid === uid && !q.bot && !q.link); if (!s) return false; s.link = link; s.seen = this.clock || 0; this.connect(link, s); return true; }
 
   addSlot(o) { const s = { bot: null, stats: newStats(), done: false, left: 0, wins: 0, ps: null, seen: this.clock || 0, ...o }; this.slots.set(s.pid, s); return s; }
   drop(pid, quiet) { const s = this.slots.get(pid); if (s?.uid) this.past.set(s.uid, { stats: s.stats, left: s.left, wins: s.wins }); this.slots.delete(pid); if (this.km) this.km.drop(pid, s?.uid, quiet); if (this.cm) this.cm.drop(pid); this.sendLobby(); }
-  get busy() { return this.phase === 'play' || this.phase === 'kart' || this.phase === 'cards'; }
+  get busy() { return this.phase === 'play' || this.phase === 'kart' || this.phase === 'gun' || this.phase === 'cards'; }
 
   addBot() { // also between games at a table, when somebody left and the host sets up the next one
     const pid = this.freePid(); if (pid < 0 || (this.busy && !this.cm)) return;
@@ -120,7 +122,7 @@ export class Host {
   }
   // Somebody threw something at somebody. Everybody sees it, and computer players like to throw something back.
   toss(s, p, i) {
-    const at = this.slots.get(p); if (!at || at === s || !THINGS[i] || !Number.isInteger(i) || this.phase === 'play' || this.phase === 'kart' || !mayToss(s, Date.now())) return; this.all({ k: 'toss', f: s.pid, p, i });
+    const at = this.slots.get(p); if (!at || at === s || !THINGS[i] || !Number.isInteger(i) || this.phase === 'play' || this.phase === 'kart' || this.phase === 'gun' || !mayToss(s, Date.now())) return; this.all({ k: 'toss', f: s.pid, p, i });
     if (at.bot && !s.bot && !at.back && Math.random() < 0.75) { const l = THINGS.map((_, k) => k).filter((k) => !THINGS[k].nice === !THINGS[i].nice); at.back = { t: this.frame + 55 + Math.random() * 70, p: s.pid, i: l[Math.floor(Math.random() * l.length)] }; }
   }
   onClient(s, m) {
@@ -128,7 +130,7 @@ export class Host {
     if (m.k === 'toss') { this.toss(s, m.p, m.i); return; }
     if (m.k === 'say') { this.chat(s, m.t); return; }
     if (/^[CPSGDUF]a$/.test(m.k)) { if (this.cm) this.cm.client(s, m); return; }
-    if (m.k === 'Kp' || m.k === 'Ke') { if (this.km) this.km.client(s, m); return; }
+    if (m.k === 'Kp' || m.k === 'Ke' || m.k === 'Wp' || m.k === 'We') { if (this.km) this.km.client(s, m); return; }
     if (m.k === 'p' && m.run === this.run && this.phase === 'play') { const u = unpackPlayer(m.s, this.sea && unpack2); if (u) { u.pid = s.pid; m.s[0] = s.pid; if (!(m.q < s.q)) { s.q = m.q; s.ps = u; s.raw = m.s; if (this.rules.elim) s.left = u.left; } } }
     else if (m.k === 'e' && m.run === this.run && this.phase === 'play' && Array.isArray(m.e)) { for (const ev of m.e.slice(0, 40)) if (Array.isArray(ev)) this.world.event(s.pid, ev); }
     else if (m.k === 'char' && !this.busy) { const c = m.char | 0; if (![...this.slots.values()].some((o) => o !== s && o.char === c && !o.bot) && c >= 0 && c < CHARS.length) { const b = [...this.slots.values()].find((o) => o.bot && o.char === c); const old = s.char; s.char = c; if (b) { b.char = old; b.name = CHARS[old].name; b.bot.p.char = old; } this.sendLobby(); } }
@@ -160,6 +162,8 @@ export class Host {
   table(Match, o, least) { if (this.busy) return; while (this.slots.size < least || (least === 4 && this.slots.size === 5)) this.addBot(); this.world = this.km = null; this.phase = 'cards'; this.sendLobby(); this.cm = new Match(this, o); }
   openArenas() { this.world = null; this.km = null; this.cm = null; this.phase = 'arena'; this.sendLobby(); this.all({ k: 'Ka' }); }
   playKart(i) { if (this.phase !== 'arena' || !ARENAS[i]) return; while (this.slots.size < 2) this.addBot(); this.phase = 'kart'; this.km = new KartMatch(this, i); }
+  // Gun Game: everybody in the room runs around the docks. See GunMatch for the options.
+  playGun(o) { if (this.busy) return; while (this.slots.size < 2) this.addBot(); this.world = this.cm = null; this.phase = 'gun'; this.sendLobby(); this.km = new GunMatch(this, o); }
   openMap() { this.world = null; this.km = null; this.cm = null; this.phase = 'map'; this.sendLobby(); this.sendMap(); }
   openLobby() { this.world = null; this.km = null; this.cm = null; this.phase = 'lobby'; this.sendLobby(); this.sendMap(); }
   select(i) { if (this.phase !== 'map') return; const n = i; if (n !== this.sel && canPlay(n, this.progress.unlocked)) { this.sel = n; this.sendMap(); } }
