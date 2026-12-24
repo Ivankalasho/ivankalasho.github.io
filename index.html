@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="cards.css">
 <link rel="stylesheet" href="pusoy.css">
 <link rel="stylesheet" href="spades.css">
+<link rel="stylesheet" href="gammon.css">
 <link rel="stylesheet" href="chat.css">
 </head>
 <body>
@@ -78,6 +79,12 @@
   <div id="sp-safe"></div><canvas id="sp-felt"></canvas><div id="sp-pods"></div><div id="sp-cards"></div><div id="sp-hint" role="status"></div><button id="sp-last" hidden>Last trick</button><div id="sp-peek" hidden></div><div id="sp-call" hidden></div><div id="sp-fx"></div>
   <div id="sp-bar"><div id="sp-sides"></div><button class="ico" id="sp-book" aria-label="Score sheet"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 3h14v18H5zM8.500 8h7M8.500 12h7M8.500 16h4" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="ico chatb" aria-label="Chat"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.6 21l4.7-2.3c.9.2 1.8.3 2.7.3 5.500 0 10-3.600 10-8s-4.500-8-10-8z"/></svg></button><button class="ico" id="sp-menu" aria-label="Menu">II</button></div>
   <div id="sp-over" hidden></div>
+</section>
+
+<section class="screen" id="s-gammon" hidden>
+  <div id="gm-safe"></div><canvas id="gm-board"></canvas><div id="gm-marks"></div><div id="gm-men"></div><div id="gm-dice"></div><div id="gm-act" role="status"></div>
+  <div id="gm-side"><div id="gm-cards"></div><div id="gm-tiles"><button class="ico" id="gm-book" aria-label="Score sheet"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 3h14v18H5zM8.500 8h7M8.500 12h7M8.500 16h4" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button class="ico chatb" aria-label="Chat"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.6 21l4.7-2.3c.9.2 1.8.3 2.7.3 5.500 0 10-3.600 10-8s-4.500-8-10-8z"/></svg></button><button class="ico" id="gm-menu" aria-label="Menu">II</button><button id="gm-cube" hidden></button></div></div>
+  <div id="gm-ask" hidden></div><div id="gm-fx"></div><div id="gm-over" hidden></div>
 </section>
 
 <section class="screen" id="s-end" hidden><div class="card end"><h2 id="e-title"></h2><p id="e-sub"></p><div id="podium"></div><div id="e-pay" hidden></div><div class="row"><button class="btn small ghost" id="b-elobby">Lobby</button><button class="btn small ghost chatb"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.6 21l4.7-2.3c.9.2 1.8.3 2.7.3 5.500 0 10-3.600 10-8s-4.500-8-10-8z"/></svg>Chat</button><button class="btn small ghost" id="b-emap">Change level</button><button class="btn" id="b-cont">Continue</button><p id="e-wait" hidden>Waiting for the host…</p></div></div></section>
