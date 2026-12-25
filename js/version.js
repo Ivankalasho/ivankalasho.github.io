@@ -1,2 +1,2 @@
 // Written by npm run stamp
-export const VERSION = '69ab5c9ae7';
+export const VERSION = 'd685a45e5a';

@@ -63,7 +63,7 @@ export async function loadWorld(gl, base, tick = () => {}) {
     const fx = Math.min(pr.nx - 1.001, Math.max(0, (x - pr.x0) / pr.step)), fz = Math.min(pr.nz - 1.001, Math.max(0, (z - pr.z0) / pr.step)); let k = 0; while (k < Y.length - 2 && y > Y[k + 1]) k++; const fy = Math.min(1, Math.max(0, (y - Y[k]) / (Y[k + 1] - Y[k]))), ix = fx | 0, iz = fz | 0; out.fill(0);
     for (let c = 0; c < 8; c++) { const w = (c & 1 ? fx - ix : 1 - fx + ix) * (c & 2 ? fz - iz : 1 - fz + iz) * (c & 4 ? fy : 1 - fy); if (w < 1e-4) continue; const o = ((k + (c >> 2)) * pr.nz * pr.nx + (iz + ((c >> 1) & 1)) * pr.nx + ix + (c & 1)) * 18; for (let j = 0; j < 18; j++) { const a = A[o + j] / 255; out[j] += a * a * 4 * w; } } return out;
   };
-  tick(1); return { root, airAt, near, dispose() { root.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); for (const t of [light, sky, tC, tN, tD]) t.dispose(); rt.depthTexture.dispose(); rt.dispose(); } };
+  tick(1); return { root, airAt, near, tex: { tC: { value: tC }, tN: { value: tN } }, dispose() { root.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); for (const t of [light, sky, tC, tN, tD]) t.dispose(); rt.depthTexture.dispose(); rt.dispose(); } };
 }
 // texture spots are stored as small numbers; widen them for every phone
 const half = (u, n) => { const o = new Float32Array(n * 2), f = (h) => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; return e === 0 ? s * m * 5.9604644775390625e-8 : s * (1 + m / 1024) * 2 ** (e - 15); }; for (let i = 0; i < n; i++) { o[i * 2] = f(u[i * 12 + 8]); o[i * 2 + 1] = f(u[i * 12 + 9]); } return o; };

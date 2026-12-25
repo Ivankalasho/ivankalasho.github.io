@@ -15,25 +15,35 @@ export function tidy(o = {}) { const r = {}; for (const k of Object.keys(PRE)) r
 
 export class GunMatch {
   constructor(host, o) {
-    this.host = host; this.o = tidy(o); this.L = ladder(this.o.guns); this.run = ++host.run; this.t = -LEAD; this.left = this.o.mins * 3600; this.over = 0; this.fxq = []; this.shots = []; this.mines = []; this.nid = 1; this.held = 0; this.ks = new Map(); this.past = new Map(); this.used = []; for (const s of host.slots.values()) this.enter(s, 0, false);
+    this.host = host; this.run = ++host.run; this.t = -LEAD; this.over = 0; this.fxq = []; this.shots = []; this.mines = []; this.nid = 1; this.held = 0; this.ks = new Map(); this.past = new Map(); this.used = []; this.setup(o); for (const s of host.slots.values()) this.enter(s, 0, false);
   }
+  // Infected (iworld.js) plays by other rules on the same map; these are the places where it does something else
+  setup(o) { this.o = tidy(o); this.L = ladder(this.o.guns); this.left = this.o.mins * 3600; }
+  get kept() { return ['lvl', 'kills', 'deaths', 'downs', 'life']; }
+  mind(pid) { return new GunBot(pid, this.o.skill); }
+  full() { return 100; }
+  join() {}
+  pals() { return false; }
+  more() { return {}; }
+  extra() { return {}; }
+  clock() { if (this.t >= 0 && !this.over && this.left > 0 && --this.left === 0) { this.over = 1; this.time = true; this.fxq.push(['end', this.rank()[0].pid]); } }
   get W() { return world(); }
   wake(h) { this.host = h; for (const q of this.ks.values()) q.hist = []; }
   gunOf(q) { return this.L[Math.min(q.lvl, this.L.length - 1)]; }
   enter(s, i, late) {
     const was = late && (this.ks.get(s.pid) || (s.uid && this.past.get(s.uid))), q = { pid: s.pid, uid: s.uid || '', name: s.name, char: s.char, bot: !!s.bot, lvl: late && this.ks.size ? Math.min(...[...this.ks.values()].map((k) => k.lvl)) : 0, kills: 0, deaths: 0, downs: 0, ready: !!s.bot, hp: 100, hurtT: -999, by: -1, alive: true, backT: 0, safe: 0, life: 0, loud: -999, q: -1, tok: 4, hist: [] };
-    if (was) { for (const k of ['lvl', 'kills', 'deaths', 'downs', 'life']) q[k] = was[k]; this.past.delete(s.uid); } this.ks.delete(s.pid); const sp = this.spot(q); this.ks.set(s.pid, q); this.place(q, sp);
-    if (s.bot) { q.brain = new GunBot(s.pid, this.o.skill); q.brain.reset(...sp); q.raw = this.botRaw(q); } else { q.ready ||= late; s.link?.send({ k: 'Wgo', run: this.run, t: this.t, o: this.o, L: this.L, sp: sp.map(r2), life: q.life, late: late ? 1 : 0, st: this.table(), m: this.mines.map((m) => this.mineMsg(m)), l: Math.ceil(this.left / 60) }); }
+    if (was) { for (const k of this.kept) q[k] = was[k]; this.past.delete(s.uid); } this.join(q, late, was); this.ks.delete(s.pid); const sp = this.spot(q); this.ks.set(s.pid, q); this.place(q, sp);
+    if (s.bot) { q.brain = this.mind(s.pid); q.brain.reset(...sp); q.raw = this.botRaw(q); } else { q.ready ||= late; s.link?.send({ k: 'Wgo', run: this.run, t: this.t, o: this.o, L: this.L, sp: sp.map(r2), life: q.life, late: late ? 1 : 0, st: this.table(), m: this.mines.map((m) => this.mineMsg(m)), l: Math.ceil(this.left / 60), ...this.more() }); }
     if (late) { if (!s.bot) { q.loading = this.t + 2400; q.safe = 1e9; } this.fxq.push(['r', q.pid, ...sp.map(r2), q.life]); } return q; // nobody can hurt you while your phone is still loading
   }
-  place(q, sp) { q.life = (q.life + 1) & 255; q.ps = { ...newBody(...sp), pid: q.pid }; q.hist = []; q.raw = packMan(q.pid, q.ps, { life: q.life, gun: this.gunOf(q), shots: 0, stabs: 0 }); q.hp = 100; q.alive = true; q.safe = Math.max(0, this.t) + SAFE; q.by = -1; q.hurtT = -999; }
+  place(q, sp) { q.life = (q.life + 1) & 255; q.ps = { ...newBody(...sp), pid: q.pid }; q.hist = []; q.raw = packMan(q.pid, q.ps, { life: q.life, gun: this.gunOf(q), shots: 0, stabs: 0 }); q.hp = q.max = this.full(q); q.alive = true; q.safe = Math.max(0, this.t) + SAFE; q.by = -1; q.hurtT = -999; }
   // A place to come back in: far from everybody else and out of their sight
   spot(q) {
     const O = [...this.ks.values()].filter((o) => o !== q && o.alive); let best = null, bs = -1e9; for (const [i, s] of SPAWNS.entries()) { let d = 34, seen = 0; for (const o of O) { d = Math.min(d, Math.hypot(o.ps.x - s[0], o.ps.z - s[2]) + Math.abs(o.ps.y - s[1])); if (this.W.sees(o.ps.x, eye(o.ps), o.ps.z, s[0], s[1] + 1.3, s[2])) seen++; } if (this.mines.some((m) => Math.hypot(m.x - s[0], m.z - s[2]) < 5)) d -= 20; const v = d - seen * 16 - (this.used.includes(i) ? 14 : 0) + Math.random() * 7; if (v > bs) { bs = v; best = i; } }
     this.used.push(best); if (this.used.length > 5) this.used.shift(); return SPAWNS[best];
   }
   table() { return [...this.ks.values()].map((q) => [q.pid, q.lvl, q.kills, Math.ceil(q.hp), q.alive ? 1 : 0, q.life]); }
-  drop(pid, uid, quiet) { const q = this.ks.get(pid); if (!q) return; if (uid) this.past.set(uid, { lvl: q.lvl, kills: q.kills, deaths: q.deaths, downs: q.downs, life: q.life }); this.ks.delete(pid); this.clearMines(pid); if (!quiet) this.check(); }
+  drop(pid, uid, quiet) { const q = this.ks.get(pid); if (!q) return; if (uid) this.past.set(uid, Object.fromEntries(this.kept.map((k) => [k, q[k]]))); this.ks.delete(pid); this.clearMines(pid); if (!quiet) this.check(); }
   check() { if (!this.over && this.ks.size < 2) { this.over = 1; this.alone = true; this.fxq.push(['end', -1]); } }
 
   // ------------------------------------------------------------ what phones tell us
@@ -88,16 +98,16 @@ export class GunMatch {
   botRaw(q) { const b = q.brain; return packMan(q.pid, b.p, { aim: b.aiming, load: b.load > 0, shots: b.shots, stabs: b.stabs, life: q.life, gun: this.gunOf(q), empty: (GUNS[this.gunOf(q)].rocket || GUNS[this.gunOf(q)].mine) && b.load > 0 }); }
   botFire(q, g) {
     const p = q.brain.p, b = q.brain, oy = eye(p); q.loud = this.t; q.safe = Math.min(q.safe, this.t); if (g.rocket) { const d = dir(p.yaw, p.pitch); this.rocket(q, p.x + d[0] * 0.6, oy + d[1] * 0.6 - 0.06, p.z + d[2] * 0.6, ...d); return; } const sp = (((b.aiming ? g.cone[1] + 0.35 : g.cone[0] * 0.8) * Math.PI) / 180), got = new Map();
-    for (let i = 0; i < (g.n || 1); i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * sp, d = dir(p.yaw + Math.cos(a) * r, p.pitch + Math.sin(a) * r), wall = this.W.ray(p.x, oy, p.z, ...d, 120, false); let best = null, v = null; for (const o of this.ks.values()) { if (o === q || !o.alive) continue; const h = hitBody(o.ps, p.x, oy, p.z, ...d, best ? best.t : wall); if (h && h.t < (best ? best.t : wall)) { best = h; v = o; } } if (v) { const e = got.get(v) || got.set(v, { n: 0, t: best.t, head: false }).get(v); e.n += hurt(g, best.t, best.head); e.head ||= best.head; } }
+    for (let i = 0; i < (g.n || 1); i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * sp, d = dir(p.yaw + Math.cos(a) * r, p.pitch + Math.sin(a) * r), wall = this.W.ray(p.x, oy, p.z, ...d, 120, false); let best = null, v = null; for (const o of this.ks.values()) { if (o === q || !o.alive || this.pals(o, q)) continue; const h = hitBody(o.ps, p.x, oy, p.z, ...d, best ? best.t : wall); if (h && h.t < (best ? best.t : wall)) { best = h; v = o; } } if (v) { const e = got.get(v) || got.set(v, { n: 0, t: best.t, head: false }).get(v); e.n += hurt(g, best.t, best.head); e.head ||= best.head; } }
     for (const [v, e] of got) this.hurt(v, q, e.n, this.gunOf(q), e.head ? 'head' : 'gun', v.ps.x - p.x, v.ps.z - p.z);
   }
 
   tick() {
-    const all = [...this.ks.values()], wait = this.t <= -LEAD && this.held < 2400 ? all.filter((q) => !q.ready && !q.brain).map((q) => q.pid) : []; if (wait.length) { if (this.held++ % 6 === 0) this.host.allFast({ k: 'Ws', run: this.run, t: this.t, p: all.map((q) => q.raw), q: this.table(), n: [], w: wait, l: Math.ceil(this.left / 60) }); this.flush(); return; } this.t++;
+    const all = [...this.ks.values()], wait = this.t <= -LEAD && this.held < 2400 ? all.filter((q) => !q.ready && !q.brain).map((q) => q.pid) : []; if (wait.length) { if (this.held++ % 6 === 0) this.host.allFast({ k: 'Ws', run: this.run, t: this.t, p: all.map((q) => q.raw), q: this.table(), n: [], w: wait, l: Math.ceil(this.left / 60), ...this.extra() }); this.flush(); return; } this.t++;
     for (const q of all) {
       if (q.loading && this.t > q.loading) { q.loading = 0; q.safe = Math.min(q.safe, this.t); }
       if (q.brain) { if (q.alive) { q.brain.think(this, q); q.raw = this.botRaw(q); if (q.alive) q.ps = { ...unpackMan(q.raw), low: q.brain.p.low }; } }
-      const g = GUNS[this.gunOf(q)]; q.tok = Math.min(8, q.tok + (g.rate / 3600) * 1.3); if (q.alive) { if (this.t % 3 === 0) { q.hist.push([q.ps.x, q.ps.y, q.ps.z, q.ps.low]); if (q.hist.length > 11) q.hist.shift(); } if (q.hp < 100 && this.t - q.hurtT > HEAL.wait * 60) q.hp = Math.min(100, q.hp + HEAL.rate / 60); }
+      const g = GUNS[this.gunOf(q)]; q.tok = Math.min(8, q.tok + (g.rate / 3600) * 1.3); if (q.alive) { if (this.t % 3 === 0) { q.hist.push([q.ps.x, q.ps.y, q.ps.z, q.ps.low]); if (q.hist.length > 11) q.hist.shift(); } if (q.hp < q.max && this.t - q.hurtT > HEAL.wait * 60) q.hp = Math.min(q.max, q.hp + HEAL.rate / 60); }
       else if (this.t >= q.backT && !this.over) { const sp = this.spot(q); this.place(q, sp); if (q.brain) { q.brain.reset(...sp); q.raw = this.botRaw(q); } this.fxq.push(['r', q.pid, ...sp.map(r2), q.life]); }
     }
     for (const s of this.shots) { const d0 = s.d; s.d += FLY * DT; let at = s.d >= s.end ? Math.max(0, s.end - 0.12) : -1; for (const v of all) if (v.alive && v.pid !== s.by && this.t >= v.safe) { const h = hitBody(v.ps, s.x + s.dx * d0, s.y + s.dy * d0, s.z + s.dz * d0, s.dx, s.dy, s.dz, Math.min(s.d, s.end) - d0 + 0.01, 0.12); if (h) { at = d0 + h.t; break; } } if (at >= 0) { s.dead = true; if (!this.over) this.boom(s.x + s.dx * at, s.y + s.dy * at, s.z + s.dz * at, this.ks.get(s.by), G.rocket, null); this.fxq.push(['rx', s.id]); } } this.shots = this.shots.filter((s) => !s.dead);
@@ -105,8 +115,8 @@ export class GunMatch {
       if (m.dead) continue; if (m.trip) { if (this.t >= m.trip) { m.dead = true; this.boom(m.x, m.y + 0.18, m.z, this.ks.get(m.by), G.claymore, m); } continue; } if (this.t - m.born < TRIP.arm * 60) continue;
       for (const v of all) if (v.alive && v.pid !== m.by && this.t >= v.safe) { const dx = v.ps.x - m.x, dz = v.ps.z - m.z, d = Math.hypot(dx, dz), y = v.ps.y - m.y; if (d > TRIP.reach || y < -1.2 || y > 1.4 || (d > 0.4 && (dx * -Math.sin(m.yaw) + dz * -Math.cos(m.yaw)) / d < TRIP.cone) || !this.W.sees(m.x, m.y + 0.25, m.z, v.ps.x, v.ps.y + 0.7, v.ps.z)) continue; m.trip = this.t + Math.round(TRIP.fuse * 60); this.fxq.push(['mt', m.id]); break; }
     } this.mines = this.mines.filter((m) => !m.dead);
-    if (this.t >= 0 && !this.over && this.left > 0 && --this.left === 0) { this.over = 1; this.time = true; this.fxq.push(['end', this.rank()[0].pid]); }
-    this.flush(); if (this.t % 3 === 0) this.host.allFast({ k: 'Ws', run: this.run, t: this.t, p: all.filter((q) => q.alive).map((q) => q.raw), q: this.table(), n: this.mines.map((m) => m.id), l: Math.ceil(this.left / 60) }); if (this.over && ++this.over > 240) this.finish();
+    this.clock();
+    this.flush(); if (this.t % 3 === 0) this.host.allFast({ k: 'Ws', run: this.run, t: this.t, p: all.filter((q) => q.alive).map((q) => q.raw), q: this.table(), n: this.mines.map((m) => m.id), l: Math.ceil(this.left / 60), ...this.extra() }); if (this.over && ++this.over > 240) this.finish();
   }
   flush() { if (this.fxq.length) { this.host.all({ k: 'Wf', run: this.run, t: this.t, f: this.fxq }); this.fxq = []; } }
   rank() { return [...this.ks.values()].sort((a, b) => (b.pid === this.win) - (a.pid === this.win) || b.lvl - a.lvl || b.kills - a.kills || a.deaths - b.deaths); }

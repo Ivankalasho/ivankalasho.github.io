@@ -14,10 +14,11 @@ export const GUNS = [
   { id: 'claymore', name: 'Claymore', dmg: 130, far: 0, rate: 75, mag: 3, load: 3.5, cone: [0, 0], kick: [0, 0], zoom: 1, w: 1, mine: 1 },
   { id: 'rocket', name: 'Rocket Launcher', dmg: 135, far: 0, rate: 60, mag: 1, load: 2.3, cone: [1.6, 0.15], kick: [4, 1], zoom: 1.4, w: 0.88, rocket: 1 },
   { id: 'knife', name: 'Knife', dmg: 150, far: 150, rate: 95, mag: 0, load: 0, cone: [0, 0], kick: [0, 0], zoom: 1, w: 1.1, knife: 1 },
+  { id: 'claw', name: 'Claws', dmg: 100, far: 0, rate: 80, mag: 0, load: 0, cone: [0, 0], kick: [0, 0], zoom: 1, w: 1.02, knife: 1 }, // Infected only: what a zombie has
 ];
-export const G = Object.fromEntries(GUNS.map((g, i) => [g.id, i])), KNIFE = G.knife;
+export const G = Object.fromEntries(GUNS.map((g, i) => [g.id, i])), KNIFE = G.knife, CLAW = G.claw;
 // Shorter games drop guns from the middle, but always start with the pistol, keep the claymore and end with the knife
-export const LADDERS = { 6: ['pistol', 'shotgun', 'ak', 'sniper', 'claymore', 'knife'], 9: ['pistol', 'revolver', 'shotgun', 'smg', 'ak', 'm4', 'sniper', 'claymore', 'knife'], 12: GUNS.map((g) => g.id) };
+export const LADDERS = { 6: ['pistol', 'shotgun', 'ak', 'sniper', 'claymore', 'knife'], 9: ['pistol', 'revolver', 'shotgun', 'smg', 'ak', 'm4', 'sniper', 'claymore', 'knife'], 12: GUNS.map((g) => g.id).filter((k) => k !== 'claw') };
 export const ladder = (n) => (LADDERS[n] || LADDERS[12]).map((id) => G[id]);
 export const hurt = (g, d, head) => { const k = d <= g.r0 ? 0 : d >= g.r1 ? 1 : (d - g.r0) / (g.r1 - g.r0); return (g.dmg + (g.far - g.dmg) * k) * (head ? g.head : 1); };
 export const STAB = { reach: 2.15, dmg: 150, wait: 0.75 }, HEAL = { wait: 4.5, rate: 45 }, BLAST = { rocket: 5.2, claymore: 4.6 }, FLY = 34;

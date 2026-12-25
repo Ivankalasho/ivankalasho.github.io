@@ -12,6 +12,8 @@ import { packPlayer, unpackPlayer } from './wire.js';
 import { KartMatch } from './kart/kworld.js';
 import { ARENAS } from './kart/arenas.js';
 import { GunMatch } from './gun/gworld.js';
+import { InfMatch } from './gun/iworld.js';
+import { InfBot } from './gun/ibot.js';
 import { GunBot } from './gun/gbot.js';
 import { CardMatch } from './cards/cworld.js';
 import { PusoyMatch } from './cards/pworld.js';
@@ -29,7 +31,7 @@ import { Kart } from './kart/kart.js';
 import { KartBot } from './kart/kbot.js';
 
 // Everything a game is made of, and what each part leaves out because the next phone can make it again
-const KINDS = { World: [World, 'def', 'S', 'L'], SeaWorld: [SeaWorld, 'def', 'S', 'L', 'alive'], Bot: [Bot], SeaBot: [SeaBot], Player: [Player], Diver: [Diver], KartMatch: [KartMatch, 'host', 'A'], KartBot: [KartBot, 'field'], Kart: [Kart], CardMatch: [CardMatch, 'host'], PusoyMatch: [PusoyMatch, 'host'], SpadesMatch: [SpadesMatch, 'host'], GammonMatch: [GammonMatch, 'host'], BonesMatch: [BonesMatch, 'host'], LastMatch: [LastMatch, 'host'], FakerMatch: [FakerMatch, 'host'], GunMatch: [GunMatch, 'host'], GunBot: [GunBot] };
+const KINDS = { World: [World, 'def', 'S', 'L'], SeaWorld: [SeaWorld, 'def', 'S', 'L', 'alive'], Bot: [Bot], SeaBot: [SeaBot], Player: [Player], Diver: [Diver], KartMatch: [KartMatch, 'host', 'A'], KartBot: [KartBot, 'field'], Kart: [Kart], CardMatch: [CardMatch, 'host'], PusoyMatch: [PusoyMatch, 'host'], SpadesMatch: [SpadesMatch, 'host'], GammonMatch: [GammonMatch, 'host'], BonesMatch: [BonesMatch, 'host'], LastMatch: [LastMatch, 'host'], FakerMatch: [FakerMatch, 'host'], GunMatch: [GunMatch, 'host'], GunBot: [GunBot], InfMatch: [InfMatch, 'host', 'th_', 'tl'], InfBot: [InfBot] };
 const KEEP = ['phase', 'sel', 'run', 'frame', 'clock', 'lives', 'coins', 'rules', 'progress', 'talk', 'said', 'start', 'order', 'last', 'endIn', 'wipeT', 'restartIn', 'past', 'fin', 'world', 'km', 'cm'], WHO = ['pid', 'uid', 'name', 'char', 'bot', 'stats', 'done', 'left', 'wins', 'kwins', 'gwins', 'ps', 'raw', 'outAt'];
 
 const SAVE = 'stogie-squad-progress';
@@ -164,6 +166,8 @@ export class Host {
   playKart(i) { if (this.phase !== 'arena' || !ARENAS[i]) return; while (this.slots.size < 2) this.addBot(); this.phase = 'kart'; this.km = new KartMatch(this, i); }
   // Gun Game: everybody in the room runs around the docks. See GunMatch for the options.
   playGun(o) { if (this.busy) return; while (this.slots.size < 2) this.addBot(); this.world = this.cm = null; this.phase = 'gun'; this.sendLobby(); this.km = new GunMatch(this, o); }
+  // Infected: same docks at night. Block the doors, somebody turns, one hit and you are a zombie too. See InfMatch.
+  playInfected(o) { if (this.busy) return; while (this.slots.size < 2) this.addBot(); this.world = this.cm = null; this.phase = 'gun'; this.sendLobby(); this.km = new InfMatch(this, o); }
   openMap() { this.world = null; this.km = null; this.cm = null; this.phase = 'map'; this.sendLobby(); this.sendMap(); }
   openLobby() { this.world = null; this.km = null; this.cm = null; this.phase = 'lobby'; this.sendLobby(); this.sendMap(); }
   select(i) { if (this.phase !== 'map') return; const n = i; if (n !== this.sel && canPlay(n, this.progress.unlocked)) { this.sel = n; this.sendMap(); } }
