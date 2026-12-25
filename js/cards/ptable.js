@@ -4,6 +4,7 @@ import { LINES, SIZE, handName, wrongOrder, money, cents, rankWord } from './pok
 import { deckSheets, place, drawFelt } from './cart.js';
 import { mk, clamp, AR, and, putCard } from './cdom.js';
 import { chip, stack, coins } from './chips.js';
+import { GRADES } from './levels.js';
 import { CHARS } from '../const.js';
 
 const hi = (c) => (rank(c) === 1 ? 14 : rank(c)), SUITS4 = [0, 1, 2, 3];
@@ -34,7 +35,7 @@ export class PusoyTable {
     if (m.k === 'Pend') { if (this.active) { this.io.close(); this.io.end(m); } return; }
     if (m.k !== 'Ps' || (this.m && this.m.run === m.run && m.v < this.m.v)) return;
     const was = this.m?.run === m.run ? this.m : null; this.m = m; if (m.run !== this.logRun) { this.logRun = m.run; this.log = []; } if (!was || !this.active) { this.active = true; this.low.clear(); this.over.hidden = true; this.n = -1; this.io.open(); this.resize(true); deckSheets().then((s) => { for (const k of ['big', 'mini']) this.root.style.setProperty('--' + k, `url(${s[k]})`); }); }
-    const redo = was && m.mu > was.mu; if (m.n !== this.n || !was || redo) this.fresh(m, !!was || m.n === 1);
+    if (was && was.sk !== m.sk && m.s.some((s) => s.b && !s.g) && !this.io.covered?.()) this.io.note(`The computers are on ${GRADES[m.sk]} now.`); const redo = was && m.mu > was.mu; if (m.n !== this.n || !was || redo) this.fresh(m, !!was || m.n === 1);
     if (redo) { this.over.hidden = true; this.io.note(''); this.io.sfx('sweep'); this.io.buzz([60, 40, 60]); this.banner('Mucked hand!', 'Everybody voted to muck. No money moved. New deal!'); }
     if (m.ph === 'show' && this.shown !== m.n && m.rec) { this.shown = m.n; if (m.l) this.l = m.l.map(tidy); if (was && was.ph === 'set' && was.n === m.n && !document.hidden) this.reveal(); else this.settle(); return; }
     if (was && was.pick >= 0 && m.pick < 0) { this.io.sfx('item'); this.io.note(`Next color cards: ${colName(m.col)}.`); if (this.over.dataset.w === 'pick') this.over.hidden = true; } this.draw(); this.below();

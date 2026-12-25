@@ -1,19 +1,22 @@
 // A night of Spades, run on the host phone: calling, playing, scoring, and who owes who. Each phone is only told what that player may see.
 // With partners, one of the two says what they have ("3 and a maybe") and the other, the caller, makes the final count for the team.
 // They trade jobs every hand, because the calls go around the table from the dealer's left.
-import { shuffle } from './rules.js';
+import { shuffle, suit } from './rules.js';
 import { squareUp } from './poker.js';
+import { levelOf } from './levels.js';
+import { Thinker, chooseEasy, tellEasy, countEasy } from './sbrain.js';
 import { legal, whyNot, winning, isSpade, byHand, scoreSide, estimate, nilRisk, tell, count, choose, NIL, BLIND, BEHIND, BAG_LIMIT, BAG_COST } from './spades.js';
 
 export const CHAIRS = 4;
+const MINDS = new WeakMap(); // what the Hard computer players are thinking about right now. It never leaves this phone, and a phone that takes the room over just starts again.
 const whole = (v, a, b, d) => (Number.isInteger(v) && v >= a && v <= b ? v : d);
 
 export class SpadesMatch {
-  // o: { teams, target, nil, blind, bags, bagAt: how many bags cost points (10), bagCost: how many points (100), bet: what each loser pays in cents (0 for no money), seats: [pid, …] around the table (partners sit across), out: [pid, …] who only watches }
+  // o: { teams, target, nil, blind, bags, bagAt: how many bags cost points (10), bagCost: how many points (100), bet: what each loser pays in cents (0 for no money), skill: the computers, 0 easy, 1 normal, 2 hard, seats: [pid, …] around the table (partners sit across), out: [pid, …] who only watches }
   constructor(host, o = {}) {
     this.host = host; this.run = ++host.run; this.v = 0; this.clock = 0; this.sent = 0; this.log = []; this.folk = []; this.game = 0; this.seats = []; this.dealer = Math.floor(Math.random() * CHAIRS); this.setup(o); this.start();
   }
-  setup(o) { this.o = { teams: o.teams !== false, target: whole(o.target, 50, 2000, 500), nil: o.nil !== false, blind: !!o.blind && o.nil !== false, bags: o.bags !== false, bagAt: whole(o.bagAt, 1, 99, BAG_LIMIT), bagCost: whole(o.bagCost, 1, 1000, BAG_COST), bet: whole(o.bet, 0, 1e8, 0) }; this.bench = new Set((o.out || []).map((p) => this.key(this.host.slots.get(p))).filter(Boolean)); this.sit(o.seats); }
+  setup(o) { this.o = { teams: o.teams !== false, target: whole(o.target, 50, 2000, 500), nil: o.nil !== false, blind: !!o.blind && o.nil !== false, bags: o.bags !== false, bagAt: whole(o.bagAt, 1, 99, BAG_LIMIT), bagCost: whole(o.bagCost, 1, 1000, BAG_COST), bet: whole(o.bet, 0, 1e8, 0), skill: levelOf(o.skill ?? 1) }; this.bench = new Set((o.out || []).map((p) => this.key(this.host.slots.get(p))).filter(Boolean)); this.sit(o.seats); }
   key(s) { return s ? (s.bot ? 'b' + s.pid : s.uid || 'p' + s.pid) : ''; }
   // Fills the four chairs: whoever the host put there, then people waiting, then computer players
   sit(order) {
@@ -31,7 +34,7 @@ export class SpadesMatch {
   deal() {
     this.hand++; this.dealer = (this.dealer + 1) % CHAIRS; const deck = shuffle([...Array(52).keys()]), best = Math.max(...this.sides.map((s) => s.score));
     this.seats.forEach((s, i) => { Object.assign(s, { hand: deck.splice(-13).sort(byHand), say: null, nil: 0, won: 0, ask: this.o.blind && !s.bot && best - this.sides[this.side(i)].score >= BEHIND }); }); for (const s of this.sides) s.call = null;
-    Object.assign(this, { phase: 'call', turn: (this.dealer + 1) % CHAIRS, trick: [], last: null, taker: -1, broken: false, seen: new Set(), rec: null }); this.pause(110); this.push();
+    Object.assign(this, { phase: 'call', turn: (this.dealer + 1) % CHAIRS, trick: [], last: null, taker: -1, broken: false, seen: new Set(), none: [0, 0, 0, 0], rec: null }); this.pause(110); this.push();
   }
   pause(n) { this.wait = n + Math.floor(Math.random() * 40); }
   caller(i) { return !this.o.teams || (i - this.dealer + CHAIRS) % CHAIRS === 0 || (i - this.dealer + CHAIRS) % CHAIRS === 3; } // the second one of each team to speak
@@ -48,7 +51,7 @@ export class SpadesMatch {
   may(i) { return this.phase !== 'call' ? 'The calls are in' : this.turn !== i ? `Wait for ${this.seats[this.turn].name}` : this.seats[i].ask ? 'Look at your cards first' : null; }
   around() { if (this.turn === this.dealer) { this.phase = 'play'; this.turn = (this.dealer + 1) % CHAIRS; this.pause(130); } else { this.turn = (this.turn + 1) % CHAIRS; this.pause(75); } this.push(); }
   play(i, c) {
-    const s = this.seats[i]; if (this.phase !== 'play') return 'Hang on'; if (this.turn !== i) return `It's ${this.seats[this.turn].name}'s turn`; const no = whyNot(c, s.hand, this.trick, this.broken); if (no) return no;
+    const s = this.seats[i]; if (this.phase !== 'play') return 'Hang on'; if (this.turn !== i) return `It's ${this.seats[this.turn].name}'s turn`; const no = whyNot(c, s.hand, this.trick, this.broken); if (no) return no; const led = this.trick.length ? suit(this.trick[0][1]) : -1; if (led >= 0 && suit(c) !== led) this.none[i] |= 1 << led; // everybody at the table saw that
     s.hand = s.hand.filter((q) => q !== c); this.trick.push([i, c]); this.seen.add(c); if (isSpade(c)) this.broken = true; if (this.trick.length < CHAIRS) { this.turn = (this.turn + 1) % CHAIRS; this.pause(32); } else { this.phase = 'took'; this.taker = winning(this.trick)[0]; this.wait = 84; } this.push(); return null;
   }
   gather() { const w = this.taker; this.seats[w].won++; this.last = this.trick; this.lastBy = w; this.trick = []; this.taker = -1; this.turn = w; if (this.seats[w].hand.length) { this.phase = 'play'; this.pause(38); this.push(); } else this.tally(); }
@@ -80,11 +83,21 @@ export class SpadesMatch {
   // 60 times a second. A computer plays for anybody whose phone dropped out, after giving them 6 seconds to come back.
   tick() {
     this.clock++; if (this.wait > 0) this.wait--; if (this.phase === 'took') { if (!this.wait) this.gather(); return; } if (this.phase !== 'call' && this.phase !== 'play') return;
-    const i = this.turn, s = this.seats[i]; if (this.wait || (!s.bot && !s.gone && !(this.phase === 'call' && s.nil === BLIND && this.set(i))) || (s.gone && this.clock - s.away < 360)) return; this.phase === 'call' ? this.speak(i) : this.play(i, choose(this.mind(i)));
+    const i = this.turn, s = this.seats[i], T = s.bot && !s.gone && this.level(i) === 2 ? this.ponder(i) : null; if (T) T.step(6, 4); if (this.wait || (T && !T.ready) || (!s.bot && !s.gone && !(this.phase === 'call' && s.nil === BLIND && this.set(i))) || (s.gone && this.clock - s.away < 360)) return; this.phase === 'call' ? this.speak(i) : this.play(i, T ? T.best : this.level(i) ? choose(this.mind(i)) : chooseEasy(this.mind(i)));
+  }
+  skill(v) { this.o = { ...this.o, skill: levelOf(v) }; this.push(); } // the host can change how good the computers are at any time
+  // How well a computer plays. On a team with a person it never plays worse than Normal, so Easy really is easier for people. It also plays Normal for somebody whose phone dropped out.
+  level(i) { const s = this.seats[i], p = this.mate(i); return !s.bot ? 1 : p >= 0 && !this.seats[p].bot ? Math.max(1, this.o.skill) : this.o.skill; }
+  ponder(i) {
+    const s = this.seats[i], key = [this.game, this.hand, this.phase, i, s.hand.length].join(), was = MINDS.get(this); if (was?.key === key) return was.T; const p = this.mate(i), trick = this.phase === 'play' ? this.trick : [], own = this.seats.map((q, k) => { if (!q.say || q.nil) return -1; const m = this.mate(k), t = m >= 0 && this.caller(k) && this.seats[m].say && !this.seats[m].nil ? this.seats[m].say : [0, 0]; return Math.max(0, q.say[0] + q.say[1] * 0.5 - t[0] - t[1] * 0.5); });
+    const w = { hand: [...s.hand], me: i, mate: p, seen: new Set(this.seen), trick, left: this.seats.map((q) => q.hand.length), none: [...this.none], own, nil: this.seats.map((q) => (q.say ? q.nil : 0)), won: this.seats.map((q) => q.won), broken: this.broken, lead: (this.dealer + 1) % CHAIRS, calls: this.sides.map((q) => q.call || 0), o: { bags: this.o.bags, bagAt: this.o.bagAt, bagCost: this.o.bagCost } };
+    const T = new Thinker(w, this.phase === 'play' ? 'play' : { nil: this.o.nil && !(p >= 0 && this.seats[p].nil) && !(p >= 0 && this.caller(i) && !this.seats[p].say[0]) }); MINDS.set(this, { key, T }); return T;
   }
   set(i) { const p = this.mate(i); return !this.caller(i) || p < 0 || !!this.seats[p].nil; } // blind nil and nothing left to decide: it's said for them
   speak(i) {
-    const s = this.seats[i], p = this.mate(i); if (s.ask) this.look(i, false); if (s.nil === BLIND && this.set(i)) { this.caller(i) ? this.count(i, 0, false) : this.tell(i, 0, 0, false); return; } const low = this.o.nil && !s.nil && estimate(s.hand) < 1.9 && nilRisk(s.hand) < (p < 0 ? 0.1 : 0.4) && !(p >= 0 && this.seats[p].nil);
+    const s = this.seats[i], p = this.mate(i); if (s.ask) this.look(i, false); if (s.nil === BLIND && this.set(i)) { this.caller(i) ? this.count(i, 0, false) : this.tell(i, 0, 0, false); return; }
+    if (s.bot && !s.nil && this.level(i) !== 1) { const T = this.level(i) ? this.ponder(i) : null; while (T && !T.ready) T.step(); const told = p >= 0 && this.caller(i) && !this.seats[p].nil ? this.seats[p].say : null; if (!this.caller(i)) this.tell(i, ...(T ? [Math.min(10, Math.floor(T.own + 0.1)), T.own - Math.floor(T.own + 0.1) > 0.38 ? 1 : 0] : tellEasy(s.hand)), !!T?.goNil); else this.count(i, T ? (T.goNil ? count(null, told) : T.count) : countEasy(s.hand, told), !!T?.goNil); return; }
+    const low = this.o.nil && !s.nil && estimate(s.hand) < 1.9 && nilRisk(s.hand) < (p < 0 ? 0.1 : 0.4) && !(p >= 0 && this.seats[p].nil);
     if (!this.caller(i)) { this.tell(i, ...tell(s.hand), low); return; } const told = p >= 0 && !this.seats[p].nil ? this.seats[p].say : null, nil = s.nil || (low && (p < 0 || told[0] > 0)); this.count(i, count(nil ? null : s.hand, told), !!nil && !s.nil);
   }
   mind(i) { const won = this.seats.map((s) => s.won), nil = this.seats.map((s) => s.nil), need = this.sides.map((q, k) => Math.max(0, (q.call || 0) - this.members(k).reduce((a, m) => a + (nil[m] ? 0 : won[m]), 0))), k = this.side(i); return { hand: this.seats[i].hand, trick: this.trick, me: i, mate: this.mate(i), broken: this.broken, seen: this.seen, nil, won, need: need[k], theirs: Math.max(...need.filter((_, q) => q !== k)), bags: this.o.bags }; }

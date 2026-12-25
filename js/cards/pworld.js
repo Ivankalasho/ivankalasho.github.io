@@ -3,15 +3,17 @@
 // There can be two jackpots, each with its own pot, and a night can have one, both or neither: a sweep pot and color cards.
 import { shuffle, isRed, rank } from './rules.js';
 import { SIZE, wrongOrder, settle, squareUp, arrange, isStraightFlush, money } from './poker.js';
+import { setHand } from './pbrain.js';
+import { levelOf } from './levels.js';
 
 export const SEATS = 4, POTS = ['sweep', 'color'];
 const whole = (n, d, max = 1e8) => (Number.isFinite(n) ? Math.max(0, Math.min(max, Math.round(n))) : d), NEED = 2;
 
 export class PusoyMatch {
-  // o: { vals: [top, middle, bottom], sweep and color: { ante (each adds every hand), seed (extra from each to start a pot) } or nothing, col: { r, red }, start, seats: [{ pid, start }], out: [pid] (watching) }
+  // o: { vals: [top, middle, bottom], sweep and color: { ante (each adds every hand), seed (extra from each to start a pot) } or nothing, col: { r, red }, start, skill: the computers, 0 easy, 1 normal, 2 hard, seats: [{ pid, start }], out: [pid] (watching) }
   constructor(host, o = {}) {
     this.host = host; this.run = ++host.run; this.clock = 0; this.v = 0; this.n = 0; const v = Array.isArray(o.vals) ? o.vals : [], start = whole(o.start, 50000);
-    this.o = { vals: [0, 1, 2].map((k) => whole(v[k], 2500)), start }; this.pots = {}; for (const k of POTS) if (o[k]) this.pots[k] = { ante: whole(o[k].ante, 1000), seed: whole(o[k].seed, 1000), v: 0, put: [], fresh: true }; this.col = { r: Math.max(1, Math.min(13, o.col?.r | 0 || 1)), red: o.col?.red !== false };
+    this.o = { vals: [0, 1, 2].map((k) => whole(v[k], 2500)), start, skill: levelOf(o.skill ?? 1) }; this.pots = {}; for (const k of POTS) if (o[k]) this.pots[k] = { ante: whole(o[k].ante, 1000), seed: whole(o[k].seed, 1000), v: 0, put: [], fresh: true }; this.col = { r: Math.max(1, Math.min(13, o.col?.r | 0 || 1)), red: o.col?.red !== false };
     this.seats = []; this.log = []; this.sent = 0; this.phase = 'show'; this.pick = -1; this.rec = null; this.bench = new Set(); this.muck = new Set(); this.mucks = 0;
     for (const pid of o.out || []) { const s = host.slots.get(pid); if (s) this.bench.add(s.uid || s.pid); }
     const own = new Map((o.seats || []).map((q) => [q.pid, whole(q.start, start)])), order = [...host.slots.values()].filter((s) => !this.bench.has(s.uid || s.pid)).sort((a, b) => own.has(b.pid) - own.has(a.pid)); for (const s of order.slice(0, SEATS)) this.sit(s, own.get(s.pid) ?? start); this.deal();
@@ -58,6 +60,7 @@ export class PusoyMatch {
   next() { if (this.phase !== 'show') return 'This hand isn\'t finished.'; if (this.pick >= 0 && this.seats[this.pick].bot) this.any(); if (this.pick >= 0) return `${this.seats[this.pick].name} has to pick the next color card first.`; return this.deal(); }
   color(r, red) { if (this.pick < 0) return 'It\'s already picked'; if (!Number.isInteger(r) || r < 1 || r > 13) return 'Pick a card'; this.log.push({ col: [this.pick, r, !!red] }); this.col = { r, red: !!red }; this.pick = -1; this.push(); return null; }
   any() { this.color(1 + Math.floor(Math.random() * 13), Math.random() < 0.5); } // a computer player picks
+  skill(v) { this.o.skill = levelOf(v); this.push(); } // the host can change how good the computers are at any time
   // Somebody buys back in, or a buy-in gets taken back (the host does this). What they are in for is what they started with plus this.
   buy(i, a) { const s = this.seats[i]; if (!s || !Number.isInteger(a) || !a || Math.abs(a) > 1e8) return 'Type an amount'; if (s.start + s.buy + a < 0) return `${s.name} is only in for ${money(s.start + s.buy)}.`; s.buy += a; s.bal += a; this.log.push({ buy: [i, a], in: s.start + s.buy }); this.push(); return null; }
 
@@ -73,7 +76,7 @@ export class PusoyMatch {
   drop(pid) { const i = this.at(pid); if (i < 0) return; const s = this.seats[i]; s.gone = true; s.pid = -1 - i; s.away = this.clock; this.push(); }
   view(i) {
     const show = this.phase === 'show' && this.rec?.net.length, me = this.seats[i];
-    return { k: 'Ps', run: this.run, v: this.v, n: this.n, i, ph: this.phase, vals: this.o.vals, start: this.o.start, pots: this.left(), col: this.col, pick: this.pick, s: this.seats.map((s) => ({ p: s.pid, n: s.name, c: s.char, b: s.bot, g: s.gone, in: s.in, ok: s.ok, m: s.bal, st: s.start, bu: s.buy })), h: me?.in ? me.hand : [], l: me?.ok ? me.lines : null, mu: this.mucks, mv: this.phase === 'set' && this.muck.has(i), ...(show ? { H: this.seats.map((s) => (s.in ? s.lines : null)), rec: this.rec } : {}) };
+    return { k: 'Ps', run: this.run, v: this.v, n: this.n, i, ph: this.phase, vals: this.o.vals, start: this.o.start, sk: this.o.skill, pots: this.left(), col: this.col, pick: this.pick, s: this.seats.map((s) => ({ p: s.pid, n: s.name, c: s.char, b: s.bot, g: s.gone, in: s.in, ok: s.ok, m: s.bal, st: s.start, bu: s.buy })), h: me?.in ? me.hand : [], l: me?.ok ? me.lines : null, mu: this.mucks, mv: this.phase === 'set' && this.muck.has(i), ...(show ? { H: this.seats.map((s) => (s.in ? s.lines : null)), rec: this.rec } : {}) };
   }
   // The ledger only ever grows, so each phone is sent just the new lines, and all of them when it joins.
   sendLog(slot) { const send = (from, to) => { for (let a = from; a < this.log.length; a += 12) for (const l of to) l.send({ k: 'Pl', run: this.run, a, l: this.log.slice(a, a + 12) }); }; if (slot) { send(0, [slot.link]); return; } const all = [...this.host.slots.values()].map((s) => s.link).filter(Boolean); send(this.sent, all); this.sent = this.log.length; }
@@ -81,7 +84,7 @@ export class PusoyMatch {
 
   // 60 times a second: computer players take a moment, and somebody whose phone dropped out gets 20 seconds before their hand is set for them.
   tick() {
-    this.clock++; if (this.phase === 'set') { for (let i = 0; i < this.seats.length; i++) { const s = this.seats[i]; if (!s.in || s.ok) continue; if (s.gone ? this.clock - s.away > 1200 : s.bot && --s.think <= 0) { this.set(i, arrange(s.hand)); return; } } }
+    this.clock++; if (this.phase === 'set') { for (let i = 0; i < this.seats.length; i++) { const s = this.seats[i]; if (!s.in || s.ok) continue; if (s.gone ? this.clock - s.away > 1200 : s.bot && --s.think <= 0) { this.set(i, s.gone ? arrange(s.hand) : setHand(this.o.skill, s.hand, { n: this.playing.length, vals: this.o.vals, pot: this.pots.sweep?.v || 0 })); return; } } }
     else if (this.pick >= 0 && this.seats[this.pick].bot && --this.seats[this.pick].think <= 0) this.any();
   }
 }

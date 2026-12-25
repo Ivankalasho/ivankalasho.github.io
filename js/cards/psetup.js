@@ -3,6 +3,7 @@ import { LINES, money, cents } from './poker.js';
 import { SEATS, POTS } from './pworld.js';
 import { cardPicker, colName } from './ptable.js';
 import { chip } from './chips.js';
+import { levelRow } from './levels.js';
 import { CHARS } from '../const.js';
 
 const STEPS = [25, 50, 100, 200, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000, 200000, 500000, 1000000];
@@ -13,7 +14,7 @@ const load = (get) => {
   try { const q = JSON.parse(get('pusoy')); if (q && Array.isArray(q.vals) && q.vals.length === 3 && [...q.vals, q.start].every((v) => Number.isInteger(v) && v >= 0)) { S = { vals: q.vals, split: !!q.split, start: q.start, col: q.col?.r >= 1 && q.col.r <= 13 ? { r: q.col.r | 0, red: q.col.red !== false } : S.col, sweep: pot(q.sweep), color: pot(q.color) }; if (POTS.includes(q.mode)) S[q.mode] = pot({ on: true, ante: q.ante, seed: q.seed }); } } catch { /* first time */ }
 };
 
-// io: { host(), sheet(build), close(), sfx, bust, get, set, go(options) }
+// io: { host(), sheet(build), close(), sfx, bust, get, set, level: how good the computers are, keep(level), go(options) }
 export function pusoySetup(io, el) {
   const H = io.host(); if (!H) return; if (!S) load(io.get); if (H.slots.size < 2) while (H.slots.size < SEATS) H.addBot(); const all = [...H.slots.values()], own = new Map(), out = new Set(all.slice(SEATS).map((s) => s.pid));
   io.sheet((b) => {
@@ -31,15 +32,15 @@ export function pusoySetup(io, el) {
       const P = S[k], d = el('div', '', 'jar'), sw = el('button', '', 'tog'), say = el('p', '', 'say'), more = el('div', '', 'more'), ante = cash(() => P.ante, (v) => { P.ante = v; }, `${title}: what each person puts in every hand`), seed = cash(() => P.seed, (v) => { P.seed = v; }, `${title}: extra from each person to start it`), line = (t, n) => { const q = el('label'); q.append(el('span', t), n); more.append(q); };
       sw.dataset.j = k; sw.setAttribute('role', 'switch'); sw.append(el('b', title), el('i')); sw.onclick = tapped(() => { P.on = !P.on; draw(); }); line('Each person, every hand', ante); line('Extra to start the pot', seed); d.append(sw, more, say); jars.append(d); return { k, d, sw, say, more, ante, seed };
     }, J = [jar('sweep', 'Sweep pot'), jar('color', 'Color cards')]; J[1].more.prepend(change); let picking = false; change.onclick = tapped(() => { picking = !picking; draw(); });
-    const g = el('div', '', 'gobar stick'), say = el('p', '', 'say'), go = el('button', 'Deal!', 'btn'); go.id = 'ps-go'; g.append(say, go);
+    const g = el('div', '', 'gobar stick'), say = el('p', '', 'say'), go = el('button', 'Deal!', 'btn'); go.id = 'ps-go'; let skill = io.level; const lv = levelRow(el, () => skill, (v) => { io.sfx('tap'); skill = v; io.keep(v); }), side = el('div', '', 'gside'); side.append(say, lv); g.append(side, go);
     const draw = () => {
       one.show(); each.forEach((n) => n.show()); st.show(); r1.hidden = S.split; three.hidden = !S.split; sw.textContent = S.split ? 'Same for every line' : 'Different for each line'; if (pic.dataset.v !== String(S.vals[0])) { pic.dataset.v = S.vals[0]; pic.textContent = ''; pic.append(chip(S.vals[0])); } for (const [d, n, pid] of cards) { const o = out.has(pid); d.classList.toggle('out', o); n.hidden = o; n.show(); }
       ppl.hidden = !solo && all.length <= SEATS; each1.textContent = solo ? 'Same for everybody' : 'Different for each person'; if (!solo) for (const [, q] of cards) q.hidden = true;
       for (const q of J) { const on = S[q.k].on; q.d.classList.toggle('on', on); q.sw.setAttribute('aria-checked', on); q.more.hidden = !on; q.ante.show(); q.seed.show(); q.say.textContent = q.k === 'sweep' ? 'Win all three lines and take the pot. Win a line with a straight flush and take half.' : `Get dealt both ${colName(S.col)} and take the pot. Then you pick the next cards.`; }
       change.textContent = picking ? 'Done picking' : `${colName(S.col).replace(/^./, (c) => c.toUpperCase())}. Change`; colr.hidden = !S.color.on || !picking;
-      const n = all.length - out.size, on = POTS.filter((k) => S[k].on), first = (k) => money((S[k].ante + S[k].seed) * n); say.textContent = `${n} players. ${S.split ? 'Lose a line, pay whoever won it.' : `Lose a line, pay ${money(S.vals[0])}.`} ${on.length ? `First ${on.length > 1 ? 'pots' : 'pot'}: ${on.map((k) => `${k === 'sweep' ? 'sweep' : 'color'} ${first(k)}`).join(', ')}.` : 'No jackpots.'}`;
+      lv.hidden = !all.some((s) => s.bot && !out.has(s.pid)); const n = all.length - out.size, on = POTS.filter((k) => S[k].on), first = (k) => money((S[k].ante + S[k].seed) * n); say.textContent = `${n} players. ${S.split ? 'Lose a line, pay whoever won it.' : `Lose a line, pay ${money(S.vals[0])}.`} ${on.length ? `First ${on.length > 1 ? 'pots' : 'pot'}: ${on.map((k) => `${k === 'sweep' ? 'sweep' : 'color'} ${first(k)}`).join(', ')}.` : 'No jackpots.'}`;
     };
-    colr.addEventListener('click', draw); go.onclick = () => { const a = document.activeElement; if (a?.keep) a.keep(); io.set('pusoy', JSON.stringify(S)); b.classList.remove('pset'); const jp = (k) => (S[k].on ? { ante: S[k].ante, seed: S[k].seed } : null); io.go({ vals: S.vals, sweep: jp('sweep'), color: jp('color'), col: { ...S.col }, start: S.start, out: [...out], seats: all.filter((s) => !out.has(s.pid)).map((s) => ({ pid: s.pid, start: own.get(s.pid) ?? S.start })) }); };
+    colr.addEventListener('click', draw); go.onclick = () => { const a = document.activeElement; if (a?.keep) a.keep(); io.set('pusoy', JSON.stringify(S)); b.classList.remove('pset'); const jp = (k) => (S[k].on ? { ante: S[k].ante, seed: S[k].seed } : null); io.go({ skill, vals: S.vals, sweep: jp('sweep'), color: jp('color'), col: { ...S.col }, start: S.start, out: [...out], seats: all.filter((s) => !out.has(s.pid)).map((s) => ({ pid: s.pid, start: own.get(s.pid) ?? S.start })) }); };
     const duo = el('div', '', 'duo'), left = el('div'), rare = el('div', '', 'rare'), head = el('h3', 'Jackpots'); left.append(r1, three); rare.append(sw, each1); duo.append(left, r2); head.append(el('small', 'Turn on one, both or neither')); draw(); b.append(el('h2', 'Pusoy'), duo, ppl); if (all.length > SEATS) b.append(el('p', 'Four can play at once. Tap a face to swap who sits out.', 'say')); b.append(head, jars, colr, rare, g);
   });
 }

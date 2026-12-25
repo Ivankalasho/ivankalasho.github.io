@@ -5,6 +5,7 @@ import { legal, whyNot, winning, isSpade, sayIt, NIL, BLIND, NIL_PTS, SUIT_NAMES
 import { deckSheets, place, drawFelt } from './cart.js';
 import { mk, clamp, AR, and, putCard, talk } from './cdom.js';
 import { chip, coins } from './chips.js';
+import { GRADES } from './levels.js';
 import { CHARS } from '../const.js';
 
 const SYM = ['♠', '♥', '♣', '♦'].map((s) => s + '\uFE0E'), pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, pts = (n) => (n < 0 ? '−' : '') + Math.abs(n), plus = (n) => (n > 0 ? '+' : '') + pts(n);
@@ -38,7 +39,7 @@ export class SpadesTable {
     if (m.k === 'Send') { if (this.active) { this.io.close(); this.io.end(m); } return; }
     if (m.k !== 'Ss' || (this.m && this.m.run === m.run && m.v < this.m.v)) return;
     const was = this.active && this.m?.run === m.run ? this.m : null; this.m = m; this.busy = false; if (m.run !== this.logRun) { this.logRun = m.run; this.log = []; } if (!was) { this.active = true; this.over.hidden = true; this.io.open(); this.resize(true); deckSheets().then((s) => { for (const k of ['big', 'mini']) this.root.style.setProperty('--' + k, `url(${s[k]})`); }); }
-    const fresh = !was || was.g !== m.g || was.n !== m.n; if (fresh) this.fresh(!!was || (m.n === 1 && !m.trick.length)); const lined = this.next !== null; this.checkNext(); this.draw(); if (!fresh) this.news(was, m); const ended = m.ph === 'hand' || m.ph === 'over';
+    const fresh = !was || was.g !== m.g || was.n !== m.n; if (fresh) this.fresh(!!was || (m.n === 1 && !m.trick.length)); const lined = this.next !== null; this.checkNext(); this.draw(); if (was && was.o.skill !== m.o.skill && m.s.some((s) => s.b && !s.g) && !this.io.covered?.()) this.io.note(`The computers are on ${GRADES[m.o.skill]} now.`); if (!fresh) this.news(was, m); const ended = m.ph === 'hand' || m.ph === 'over';
     if (ended && (fresh || was.ph !== m.ph)) { clearTimeout(this.wrap); if (was && !fresh && !document.hidden) this.wrap = setTimeout(() => this.result(), 950); else this.result(); }
     if (this.myTurn && !(was && was.turn === m.turn && was.ph === m.ph && was.ask === m.ask && !fresh)) { if (!lined || this.next === null) { this.io.sfx('turn'); this.io.buzz(25); } if (m.ph === 'play' && m.h.length === 1) this.later(() => { if (this.myTurn && this.m.h.length === 1) this.play(this.m.h[0]); }, 650); } // the last card plays itself
   }

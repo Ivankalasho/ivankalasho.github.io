@@ -6,7 +6,7 @@ let bad = 0; const N = +(process.argv[2] || 16), fail = (t) => { bad++; if (bad 
 const st = (c) => Math.floor(c / 13), hi = (c) => (c % 13 === 0 ? 14 : (c % 13) + 1), R = Math.random;
 for (let g = 0; g < N; g++) {
   const people = g % 5, h = new Host('TEST'), ph = [], join = (uid) => { const got = [], l = { got, send: (m) => got.push(JSON.parse(JSON.stringify(m))), sendFast() {}, close() { l.onclose(); }, local: uid === 'u0' }; h.connect(l); l.onmsg({ k: 'hello', name: uid, uid }); return l; };
-  ph.push(join('u0')); for (let i = 1; i < people; i++) ph.push(join('u' + i)); const o = { teams: g % 3 !== 2, target: [500, 300, 200][g % 3], nil: g % 4 !== 3, blind: g % 2 === 0, bags: g % 5 !== 4, ...(g % 2 ? { bagAt: [5, 12, 1][g % 3], bagCost: [50, 150, 10][g % 3] } : {}), bet: g % 2 ? 2000 : 1050 }; h.playSpades(o); const M = h.cm, run = M.run;
+  ph.push(join('u0')); for (let i = 1; i < people; i++) ph.push(join('u' + i)); const o = { skill: (g >> 1) % 3, teams: g % 3 !== 2, target: [500, 300, 200][g % 3], nil: g % 4 !== 3, blind: g % 2 === 0, bags: g % 5 !== 4, ...(g % 2 ? { bagAt: [5, 12, 1][g % 3], bagCost: [50, 150, 10][g % 3] } : {}), bet: g % 2 ? 2000 : 1050 }; h.playSpades(o); const M = h.cm, run = M.run;
   const mine = { cash: new Map(), sides: null }, name = (i) => M.folk[M.seats[i].f].key;
   for (let q = 0; q < 2 && h.cm; q++) {
     let hands = 0, led = null, turnWas = -1; mine.sides = M.sides.map(() => ({ s: 0, b: 0 })); S.games++;
