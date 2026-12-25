@@ -434,7 +434,9 @@ const parts = (t) => plain(t).split(' ').map(one);
 export const same = (a, b) => { const x = parts(a).join(''), y = parts(b).join(''); return x || y ? x === y : a === b; };
 export const near = (a, b) => { const x = parts(a).join(''), y = parts(b).join(''), n = Math.min(x.length, y.length); return same(a, b) || (n >= 4 && Math.abs(x.length - y.length) <= 3 && x.slice(0, Math.max(4, n - 1)) === y.slice(0, Math.max(4, n - 1))); };
 // The word on the list that a clue gives away, or ''. It is the same for everybody, so being told no never says who is faking.
-export function onList(t, words) {
+// Stretching the end (Pizzasss, Tacooo) doesn't hide it.
+export const onList = (t, words) => [t, t.replace(/(.)\1+\s*$/i, '$1$1'), t.replace(/(.)\1+\s*$/i, '$1'), t.replace(/s+\s*$/i, '')].reduce((hit, x) => hit || listed(x, words), '');
+function listed(t, words) {
   const p = parts(t), all = p.join(''); for (const w of words) if (parts(w).join('') === all) return w;
   for (const w of words) for (const q of parts(w)) if (q.length > 3 && p.includes(q)) return w; return '';
 }

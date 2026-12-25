@@ -1,6 +1,7 @@
 // Walking, jumping, crouching, climbing stairs and stopping bullets. The same code runs on every phone and for the computers.
 import { solids } from './gmap.js';
 export const DT = 1 / 60, RAD = 0.32, TALL = 1.78, LOWH = 1.22, EYE = 1.63, EYEC = 1.06, STEP = 0.46, GRAV = 17.5, JUMP = 6.0, SEA = -1.6;
+export const SLIDE = 34; // how long a slide lasts
 export const SPEED = { run: 4.7, sprint: 6.6, crouch: 2.5, aim: 2.7 };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), CELL = 2, X0 = -32, Z0 = -34, NX = 32, NZ = 28;
 
@@ -62,7 +63,7 @@ export function move(W, p, i, dt = DT) {
   const wantLow = !!i.crouch || (p.low > 0.05 && W.roof(p.x, p.z, p.y + 0.9) < p.y + TALL + 0.02); p.low = clamp(p.low + (wantLow ? dt : -dt) * 6.5, 0, 1); p.crouch = p.low > 0.5;
   const m = Math.min(1, Math.hypot(i.mx, i.mz)), sprint = !!i.sprint && i.mz > 0.35 && !i.aim && !p.crouch; p.sprint = sprint && p.ground && m > 0.5; const v = (sprint ? SPEED.sprint : p.crouch ? SPEED.crouch : i.aim ? SPEED.aim : SPEED.run) * (i.slow || 1) * m, l = Math.hypot(i.mx, i.mz) || 1, sn = Math.sin(p.yaw), cs = Math.cos(p.yaw);
   // forward is -z when yaw is 0; turning left makes yaw grow
-  const fx = -sn, fz = -cs, rx = cs, rz = -sn, tx = ((rx * i.mx + fx * i.mz) / l) * v, tz = ((rz * i.mx + fz * i.mz) / l) * v, k = 1 - Math.exp(-dt * (p.ground ? (m > 0.05 ? 13 : 11) : 2.6)); p.vx += (tx - p.vx) * k; p.vz += (tz - p.vz) * k;
+  const fx = -sn, fz = -cs, rx = cs, rz = -sn; let tx = ((rx * i.mx + fx * i.mz) / l) * v, tz = ((rz * i.mx + fz * i.mz) / l) * v, k = 1 - Math.exp(-dt * (p.ground ? (m > 0.05 ? 13 : 11) : 2.6)); if (p.slide > 0) { p.slide--; if (p.ground) { const u = 2.4 + 6.2 * (p.slide / SLIDE); tx = p.sx * u; tz = p.sz * u; k = 0.4; } } p.vx += (tx - p.vx) * k; p.vz += (tz - p.vz) * k;
   if (i.jump && p.ground && !(p.crouch && W.roof(p.x, p.z, p.y + 0.9) < p.y + TALL + 0.3)) { p.vy = JUMP; p.ground = false; p.air = 0.01; p.jumped = true; }
   const ox = p.x, oz = p.z, n = Math.max(1, Math.ceil((Math.hypot(p.vx, p.vz) * dt) / 0.16)), h = tall(p), up = p.ground ? STEP : 0.3;
   for (let q = 0; q < n; q++) { const ax = p.x, az = p.z; p.x += (p.vx * dt) / n; p.z += (p.vz * dt) / n; if (W.push(p, h, up)) { W.push(p, h, up); } if (p.ground) { const g = W.floor(p.x, p.z, p.y); if (g > p.y + 0.001) { if (W.roof(p.x, p.z, p.y + 0.8) < g + h) { p.x = ax; p.z = az; } else p.y = g; } } }
