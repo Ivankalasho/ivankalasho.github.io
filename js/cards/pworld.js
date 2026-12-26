@@ -53,7 +53,7 @@ export class PusoyMatch {
       if (S.v !== was) { let left = S.v; S.put = this.seats.map((_, i) => { const a = Math.floor(((S.put[i] || 0) * S.v) / was); left -= a; return a; }); for (let i = 0; left > 0; i = (i + 1) % S.put.length) { S.put[i]++; left--; } if (!S.v) S.fresh = true; } // what's left still belongs to everybody in the same shares
     }
     // The color cards have a pot of their own. Whoever was dealt both takes it and picks the next ones.
-    if (C) { rec.col = { ...this.col }; const i = who.find((q) => this.seats[q].hand.filter((c) => rank(c) === this.col.r && isRed(c) === this.col.red).length === 2) ?? -1; if (i >= 0) { rec.win.color = all(C, i); this.pick = i; this.seats[i].think = 900; } }
+    if (C) { rec.col = { ...this.col }; const i = who.find((q) => this.seats[q].hand.filter((c) => rank(c) === this.col.r && isRed(c) === this.col.red).length === 2) ?? -1; if (i >= 0) { rec.win.color = all(C, i); this.pick = i; this.seats[i].think = 1500; } }
     rec.net = this.seats.map((s, i) => (s.in ? change[i] : null)); rec.bal = this.seats.map((s) => s.bal); rec.pots = this.left(); this.log.push(rec); this.phase = 'show'; this.push();
   }
   left() { return Object.fromEntries(POTS.filter((k) => this.pots[k]).map((k) => [k, this.pots[k].v])); }
