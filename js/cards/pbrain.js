@@ -27,4 +27,10 @@ export function arrangeHard(h, g = {}) {
   const extra = (all * (n - 1) + pot) * 1.15; let top = -1e18, w = null; for (const b of FIVE) { const left = ALL & ~b, pos = []; for (let i = 0; i < 13; i++) if (left & (1 << i)) pos.push(1 << i); for (const q of REST) { let m = 0; for (let i = 0; i < 8; i++) if (q & (1 << i)) m |= pos[i]; if (V[m] > V[b]) continue; const t = left & ~m; if (V[t] > V[m]) continue; const e = E0[t] + E1[m] + E2[b] + extra * P0[t] * P1[m] * P2[b] + V[b] * 1e-9 + V[m] * 1e-9 + V[t] * 1e-9; if (e > top) { top = e; w = [t, m, b]; } } }
   return w.map((m) => at(h, m));
 }
+// Doubling. What a set hand should win on an average hand, counted in lines: 1 is what one line pays.
+export function hope(l, g = {}) { const n = Math.max(2, g.n || 4), v = g.vals || [1, 1, 1], all = v[0] + v[1] + v[2] || 1, p = l.map((c, k) => beat(k, worth(c)) ** (n - 1)); return (3 / all) * p.reduce((a, q, k) => a + v[k] * (n * q - 1), 0) + 3 * (n - 1) * 1.15 * p[0] * p[1] * p[2]; }
+// How good a hand has to be to double, or to stay in when somebody else did. Easy hardly ever doubles and stays in with too much. Hard bluffs
+// now and then, and notices who doubles all the time: often is how many of that player's hands they doubled, 0 to 1. Everybody can see that.
+export const wantDouble = (level, h, rnd = Math.random) => (level <= 0 ? h > 3.4 || rnd() < 0.02 : level === 1 ? h > 2.3 : h > 1.9 || (h < 0 && rnd() < 0.05));
+export const wantTake = (level, h, often = 0.2) => (level <= 0 ? h > -0.6 : level === 1 ? h > 0.6 : h > 1.5 - 2 * Math.max(0, Math.min(1, (often - 0.15) / 0.7)));
 export const setHand = (level, h, g) => (level <= 0 ? arrangeEasy(h) : level === 1 ? arrange(h) : arrangeHard(h, g));
