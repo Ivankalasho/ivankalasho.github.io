@@ -1,5 +1,5 @@
 // One game of Con Con, run on the host phone. It holds every hand, checks every move, and tells each phone only what that player may see.
-import { HAND, OPEN, WIN, OUT, isJ, newDeck, shuffle, meldPts, ways, wayKey, isKilled, hitWays, swapMeld, conCon, handCost, cardName } from './rules.js';
+import { HAND, OPEN, WIN, OUT, isJ, newDeck, shuffle, meldPts, ways, wayKey, isKilled, hitWays, swapMeld, conCon, handCost, cardName, NOBACK } from './rules.js';
 import { think } from './cbot.js';
 
 const ids = (a, n = 15) => Array.isArray(a) && a.length <= n && a.every((c) => Number.isInteger(c)) && new Set(a).size === a.length;
@@ -45,7 +45,7 @@ export class CardMatch {
       case 'down': {
         if (this.phase !== 'play') return 'Draw a card first'; if (s.con) return 'You are going for Con Con'; if (!Array.isArray(m.m) || !m.m.length || m.m.length > 5 || !m.m.every((q) => ids(q, 13))) return 'Pick your pairs first'; const all = m.m.flat(); if (!ids(all) || !all.every(has)) return 'Those cards are not in your hand';
         const g = m.m.map((q, k) => this.way(ways(q), Array.isArray(m.w) ? m.w[k] : null)); if (g.some((q) => !q)) return 'One of those is not a pair'; if (all.length >= s.hand.length) return 'Keep one card to throw away'; const p = g.reduce((t, q) => t + meldPts(q), 0);
-        if (!s.down) { if (p < OPEN) return `You need ${OPEN} to go down. That is ${p}.`; if (this.took !== null && !all.includes(this.took)) return 'Use the card you picked up, or put it back'; s.down = p; this.fx.push(['down', i, p]); } else this.fx.push(['more', i]);
+        if (!s.down) { if (p < OPEN) return `You need ${OPEN} to go down. That is ${p}.`; s.down = p; this.fx.push(['down', i, p]); } else this.fx.push(['more', i]);
         take(all); for (const q of g) this.melds.push({ id: this.mid++, by: i, ...q }); this.kill(i); break;
       }
       case 'hit': {
@@ -57,7 +57,7 @@ export class CardMatch {
       case 'con': { if (s.down) return 'You already went down'; if (s.con) return 'You already called it'; s.con = true; this.fx.push(['con', i]); break; }
       case 'win': { if (this.phase !== 'play' || !s.con) return 'Call Con Con first'; const g = conCon(s.hand); if (!g) return 'Not a Con Con yet'; take([...g.melds[0].c, ...g.melds[1].c, g.out]); this.disc.push(g.out); for (const q of g.melds) this.melds.push({ id: this.mid++, by: i, ...q }); this.finish(i, true); return null; }
       case 'disc': {
-        if (this.phase !== 'play') return 'Draw a card first'; if (!has(m.c)) return 'That card is not in your hand'; if (this.took !== null && (!s.con || this.took === m.c)) return s.con ? 'You can\'t throw back the card you just took' : 'Use the card you picked up, or put it back';
+        if (this.phase !== 'play') return 'Draw a card first'; if (!has(m.c)) return 'That card is not in your hand'; if (this.took === m.c && s.hand.length > 1) return NOBACK; // a card you took is yours to keep. It just can't go straight back, unless it's the last one you have
         take([m.c]); this.took = null; this.disc.push(m.c); this.fx.push(['disc', i, m.c]); if (!s.hand.length) { this.finish(i); return null; } this.turn = (i + 1) % this.n; this.phase = 'draw'; this.turns++; this.wait = 50; break;
       }
       default: return 'No such move';

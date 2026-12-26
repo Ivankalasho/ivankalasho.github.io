@@ -2,6 +2,7 @@
 // Cards are numbers: 0-51 is one deck, the next 52 the second deck, and so on. 200 and up are jokers. Ranks: 1 Ace, 11 Jack, 12 Queen, 13 King, 14 Ace on top of a King.
 export const SUITS = ['♠', '♥', '♣', '♦'], RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 export const HAND = 14, OPEN = 51, WIN = -25, OUT = 100; // cards each, points to go down, the winner's X, and what it costs never to have gone down
+export const NOBACK = 'You just took that one. Throw a different card, or put it back.'; // the card you take is yours to keep, but it can't go straight back on the pile
 export const isJ = (c) => c >= 200, suit = (c) => Math.floor((c % 52) / 13), rank = (c) => (c % 13) + 1, isRed = (c) => suit(c) % 2 === 1;
 export const pts = (r) => (r === 1 || r >= 10 ? 10 : r); // an Ace is always 10, high or low
 export const cardName = (c) => (isJ(c) ? 'Joker' : RANKS[rank(c)] + SUITS[suit(c)]);
