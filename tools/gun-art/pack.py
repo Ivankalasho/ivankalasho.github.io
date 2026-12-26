@@ -27,13 +27,14 @@ for k in np.unique(cell):
     if len(u)>65535: raise SystemExit('square too big')
     s=st if k!=99 else 1/100; off=np.round((uv[u].min(0)+uv[u].max(0))/2); w=np.zeros(len(u),np.dtype([('p','<i2',3),('l','u1'),('g','u1'),('n','i1',4),('c','u1',4),('u','<f2',2),('m','<u2',2)])); w['p']=np.round(pos[u]/s); w['l']=lay[u]; w['g']=np.clip(glo[u]*20,0,255); w['n'][:,:3]=np.round(nor[u]*127); w['c'][:,:3]=np.round(np.clip(tin[u],0,1)*255); w['u']=uv[u]-off*0; w['m']=np.round(lm[u]*65535); lo,hi=pos[u].min(0),pos[u].max(0)
     H.append(dict(v=v0,n=len(u),i=i0,c=int(t.size),s=s,lo=[round(float(a),2) for a in lo],hi=[round(float(a),2) for a in hi])); V.append(w.tobytes()); I.append(inv.reshape(-1).astype('<u2').tobytes()); v0+=len(u); i0+=t.size
-P=np.fromfile('probe.f32','<f4').reshape(6,25,29,19); val=P[...,18]/2<.3; q=P[...,:18].copy(); 
+G=json.load(open('probe.json')); P=np.fromfile('probe.f32','<f4').reshape(len(G['ys']),G['nz'],G['nx'],19); val=P[...,18]/2<.3; q=P[...,:18].copy(); 
 from scipy import ndimage as nd
 _,ii=nd.distance_transform_edt(~val,sampling=(2.5,1,1),return_indices=True); q=q[ii[0],ii[1],ii[2]]; pb=(np.sqrt(np.clip(q/4,0,1))*255+.5).astype(np.uint8)
 DQ=Z['dq']; ex=[]; lost=0
 for o,u,v in DQ:
     n=np.cross(u,v);n/=np.linalg.norm(n);c=o+(u+v)/2; r=c-Z['p0']; es,et=Z['ps'],Z['pt']; a=(r*es).sum(1)/(es**2).sum(1);b=(r*et).sum(1)/(et**2).sum(1); d=np.abs((r*Z['pn']).sum(1)); ok=Z['flat']&(a>=0)&(a<=1)&(b>=0)&(b<=1)&(d<.12)&((Z['pn']@n)>.9)
-    if not ok.any(): lost+=1; ex.append([0]*6); continue
+    if not ok.any(): # on something round: take the light of the nearest dot that looks the same way
+        T=Z['tex']; k=np.where((T[:,3:6]@n)>.8)[0]; k=k[np.argmin(((T[k,:3]-c)**2).sum(1))]; far=np.linalg.norm(T[k,:3]-c); lost+=far>.35; t=int(T[k,6]); ex.append([(t%AT+.5)/AT,(t//AT+.5)/AT,0,0,0,0]); continue
     i=np.where(ok)[0][np.argmin(d[ok])]; x,y,w,h=Z['rect'][i]; sw=Z['sw'][i]
     def lmat(p):
         q=p-Z['p0'][i]; s_=np.clip(q@es[i]/(es[i]@es[i]),0,1);t_=np.clip(q@et[i]/(et[i]@et[i]),0,1); W_,H_=(h,w) if sw else (w,h); lu,lv=.5+s_*(W_-1),.5+t_*(H_-1); 
@@ -41,5 +42,5 @@ for o,u,v in DQ:
         return np.array([(x+lu)/AT,(y+lv)/AT])
     a0,a1,a2=lmat(o),lmat(o+u),lmat(o+v); ex.append([*a0,*(a1-a0),*(a2-a0)])
 print('painted words without a wall',lost); dq=np.concatenate([DQ.reshape(-1,9),np.array(ex)],1).astype('<f4')
-head=json.dumps(dict(chunks=H,verts=v0,index=i0,probe=dict(x0=-28,z0=-30,step=2,nx=29,nz=25,ys=[-2,1,2.4,4.6,6,8.3]),dec=[int(a) for a in Z['dk']]),separators=(',',':')).encode(); head+=b' '*(-len(head)%4)
+head=json.dumps(dict(chunks=H,verts=v0,index=i0,probe=G,dec=[int(a) for a in Z['dk']]),separators=(',',':')).encode(); head+=b' '*(-len(head)%4)
 raw=struct.pack('<I',len(head))+head+b''.join(V)+b''.join(I)+(b'\0\0' if i0%2 else b'')+dq.tobytes()+pb.tobytes(); z=zlib.compress(raw,9); open('out/map.bin','wb').write(z); print('squares',len(H),'corners',v0,'triangles',i0//3,'raw',len(raw),'packed',len(z))

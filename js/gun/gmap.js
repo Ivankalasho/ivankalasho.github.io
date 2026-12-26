@@ -2,7 +2,8 @@
 // (tools/gunmap builds the picture and its light from it). Metres; x east, y up, z south; the sea and the ship are north.
 export const CONT = [6.06, 2.6, 2.44], F2 = 3.4, ROOF = 6.8, DECK = 3.4, LOW = -3, CRANE = 7.65;
 
-export function pieces() {
+// What every map is made with
+export function kit() {
   const boxes = [], ramps = [], conts = [], props = [], T = 0.3;
   const box = (x0, y0, z0, x1, y1, z1, m, o) => { boxes.push({ a: [Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)], b: [Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)], m, ...o }); };
   // A floor with rectangular holes in it
@@ -21,6 +22,10 @@ export function pieces() {
   const slope = (ax, at, s, e, ya, yb) => props.push({ k: 'srail', ax, at, s, e, ya, yb }); // handrail along stairs, solid too (see below)
   const cont = (x, z, l, c, o = {}) => conts.push({ x, z, y: l * CONT[1], c, yaw: 0, ...o });
   const prop = (k, x, z, o = {}) => props.push({ k, x, z, y: 0, yaw: 0, ...o });
+  return { boxes, ramps, conts, props, box, slab, wall, ramp, rail, slope, cont, prop };
+}
+export function pieces() {
+  const { boxes, ramps, conts, props, box, slab, wall, ramp, rail, slope, cont, prop } = kit();
 
   // ---- ground, with the three ways down to the tunnel
   const W = [-24.5, -1.1, -18.3, 1.1], E = [17.5, -1.1, 23.7, 1.1], H = [-0.5, 2.1, 5.7, 3.7];
@@ -100,12 +105,14 @@ const SOLID = {
   crate: (p) => [[0, 0, p.s / 2, p.s, p.s / 2]], drums: () => [[0, 0, 0.62, 0.9, 0.62]], pallets: (p) => [[0, 0, 0.6, p.h, 0.5]], barrier: () => [[0, 0, 1.5, 0.95, 0.24]], sand: () => [[0, 0, 1.5, 1.05, 0.34]], spool: () => [[0, 0, 0.7, 1.2, 0.7]], coil: () => [[0, 0, 0.6, 0.5, 0.6]],
   truck: () => [[-1.3, 1.0, 2.9, 2.5, 1.2], [-1.3, 0, 2.8, 1.0, 0.95], [2.75, 0, 1.0, 2.35, 1.12]], car: () => [[0, 0, 2.15, 0.88, 0.88], [-0.2, 0.88, 1.1, 0.56, 0.76]], dump: () => [[0, 0, 1.6, 1.45, 0.85]], ac: () => [[0, 0, 1.1, 1.15, 0.75]], dish: () => [[0, 0, 0.35, 1.2, 0.35]],
   rack: () => [[0, 0, 1.9, 3.0, 0.45]], forklift: () => [[0, 0, 1.15, 2.1, 0.6], [1.6, 0, 0.55, 0.25, 0.45]], desk: () => [[0, 0, 0.8, 0.76, 0.4]], shelf: () => [[0, 0, 0.6, 1.9, 0.2]], sofa: () => [[0, 0, 0.95, 0.8, 0.42]],
+  pump: () => [[0, 0, 0.36, 1.72, 0.26], [0, 1.72, 0.24, 0.26, 0.1]], brush: () => [[0, 0, 0.42, 2.5, 0.42]], stool: () => [[0, 0, 0.17, 0.72, 0.17]], bench: () => [[0, 0, 0.56, 0.45, 0.27], [0, 0.45, 0.56, 0.7, 0.07, -0.2]], table: () => [[0, 0.7, 0.56, 0.06, 0.36], [0, 0, 0.08, 0.7, 0.08]], fridge: () => [[0, 0, 0.5, 1.95, 0.42]], stove: () => [[0, 0, 0.75, 0.95, 0.38], [0, 2.2, 0.8, 0.25, 0.46, 0.04]], tires: (p) => [[0, 0, 0.36, 0.22 * p.n, 0.36]], tank: (p) => [[0, 0.12, p.l / 2, 1.7, 0.55], [0, 0.42, p.l / 2, 1.1, 0.82]], picnic: () => [[0, 0.7, 0.9, 0.06, 0.4], [0, 0, 0.7, 0.7, 0.1], [0, 0.4, 0.9, 0.06, 0.14, -0.68], [0, 0.4, 0.9, 0.06, 0.14, 0.68]], ice: () => [[0, 0, 0.75, 1.2, 0.4]], phone: () => [[0, 0, 0.42, 2.25, 0.42]],
+  tanker: () => [[-1.3, 0, 2.9, 1.0, 0.95], [-1.3, 1.0, 2.9, 2.4, 0.72], [-1.3, 1.3, 2.9, 1.75, 1.18], [2.75, 0, 1.0, 2.35, 1.12]],
   hut: () => [[-1.85, 0, 0.1, 2.6, 1.95], [1.85, 0, 0.1, 1.0, 1.95], [1.85, 2.1, 0.1, 0.5, 1.95], [1.85, 1, 0.1, 1.1, 0.25, -1.7], [1.85, 1, 0.1, 1.1, 0.25, 1.7], [0, 0, 1.95, 1.0, 0.1, -1.85], [0, 2.1, 1.95, 0.5, 0.1, -1.85], [-1.4, 1, 0.55, 1.1, 0.1, -1.85], [1.4, 1, 0.55, 1.1, 0.1, -1.85], [-1.25, 0, 0.7, 2.6, 0.1, 1.85], [1.25, 0, 0.7, 2.6, 0.1, 1.85], [0, 2.2, 0.6, 0.4, 0.1, 1.85], [0, 2.6, 2.1, 0.15, 2.1]],
 };
 // Everything solid: boxes that may be turned, and slopes. x,z middle; hx,hz half sizes; c,s turn; y0,y1 heights; r: slope
 export function solids(P = pieces()) {
   const out = [], add = (x, z, hx, hz, yaw, y0, y1, o) => { const c = Math.cos(yaw), s = Math.sin(yaw); out.push({ x, z, hx, hz, c, s, y0, y1, ex: Math.abs(c) * hx + Math.abs(s) * hz, ez: Math.abs(s) * hx + Math.abs(c) * hz, ...o }); };
-  for (const b of P.boxes) add((b.a[0] + b.b[0]) / 2, (b.a[2] + b.b[2]) / 2, (b.b[0] - b.a[0]) / 2, (b.b[2] - b.a[2]) / 2, 0, b.a[1], b.b[1], { m: b.m, thin: b.k === 'rail' ? 1 : 0 });
+  for (const b of P.boxes) add((b.a[0] + b.b[0]) / 2, (b.a[2] + b.b[2]) / 2, (b.b[0] - b.a[0]) / 2, (b.b[2] - b.a[2]) / 2, 0, b.a[1], b.b[1], { m: b.m, thin: b.k === 'rail' ? 1 : 0, ...(b.m === 'air' ? { ghost: 1 } : {}) });
   // slopes: height goes from ya at local x = -hx to yb at +hx
   const slope = (ax, from, to, c0, c1, ya, yb, thick, o) => { const l = Math.abs(to - from) / 2, m = (from + to) / 2, w = (c1 - c0) / 2, q = (c0 + c1) / 2, up = to > from; const [a, b] = up ? [ya, yb] : [yb, ya]; if (ax === 'x') add(m, q, l, w, 0, Math.min(ya, yb) - thick, Math.max(ya, yb), { ra: a, rb: b, th: thick, ...o }); else add(q, m, l, w, -Math.PI / 2, Math.min(ya, yb) - thick, Math.max(ya, yb), { ra: a, rb: b, th: thick, ...o }); };
   for (const r of P.ramps) slope(r.ax, r.from, r.to, r.c0, r.c1, r.ya, r.yb, r.k === 'steps' ? 0.5 : 0.16, { m: r.m });

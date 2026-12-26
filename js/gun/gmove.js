@@ -43,7 +43,7 @@ export class World {
   ray(ox, oy, oz, dx, dy, dz, max = 200, thin = true) {
     let best = max; this.hitS = null; const ix = 1 / (dx || 1e-9), iz = 1 / (dz || 1e-9), iy = 1 / (dy || 1e-9);
     for (const s of this.S) {
-      if (s.off || (!thin && s.thin)) continue; let a = (s.x - s.ex - ox) * ix, b = (s.x + s.ex - ox) * ix, lo = Math.min(a, b), hi = Math.max(a, b); a = (s.z - s.ez - oz) * iz; b = (s.z + s.ez - oz) * iz; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); a = (s.y0 - oy) * iy; b = (s.y1 - oy) * iy; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); if (hi < Math.max(lo, 0) || lo > best) continue;
+      if (s.off || s.ghost || (!thin && s.thin)) continue; let a = (s.x - s.ex - ox) * ix, b = (s.x + s.ex - ox) * ix, lo = Math.min(a, b), hi = Math.max(a, b); a = (s.z - s.ez - oz) * iz; b = (s.z + s.ez - oz) * iz; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); a = (s.y0 - oy) * iy; b = (s.y1 - oy) * iy; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); if (hi < Math.max(lo, 0) || lo > best) continue;
       const px = ox - s.x, pz = oz - s.z, u = px * s.c - pz * s.s, v = px * s.s + pz * s.c, du = dx * s.c - dz * s.s, dv = dx * s.s + dz * s.c; let t0 = 0, t1 = best, nu = 0, ny = 0, nv = 0; const cut = (d, n, a1, a2, a3) => { if (Math.abs(n) < 1e-12) return d <= 0; const t = -d / n; if (n < 0) { if (t > t0) { t0 = t; nu = a1; ny = a2; nv = a3; } } else if (t < t1) t1 = t; return t0 <= t1; };
       if (!cut(u - s.hx, du, 1, 0, 0) || !cut(-u - s.hx, -du, -1, 0, 0) || !cut(v - s.hz, dv, 0, 0, 1) || !cut(-v - s.hz, -dv, 0, 0, -1)) continue;
       if (s.th === undefined) { if (!cut(oy - s.y1, dy, 0, 1, 0) || !cut(s.y0 - oy, -dy, 0, -1, 0)) continue; }

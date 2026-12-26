@@ -1,4 +1,4 @@
-// Draws the Gun Game: the harbor, everybody in it with real shadows, your own gun, and everything that flies
+// Draws the Gun Game: the map, everybody in it with real shadows, your own gun, and everything that flies
 import * as T from '../../vendor/three.bundle.min.js';
 import { U, mood } from './light.js';
 import { Props } from './props.js';
@@ -9,7 +9,8 @@ import { View } from './view.js';
 import { Effects } from './geffects.js';
 import { Doll } from './gdoll.js';
 import { GUNS, G, CLAW } from './guns.js';
-import { world, unpackMan } from './gworld.js';
+import { unpackMan } from './gworld.js';
+import { MAPS, world } from './maps.js';
 import { eye, tall, dir } from './gmove.js';
 const BASE = 'assets/gun/', FOV = 58, V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), clamp = (v, a, b) => (v < a ? a : v > b ? b : v), rnd = (n) => (Math.random() * 2 - 1) * n, UP = V(0, 1, 0);
 const BIG = { pistol: 0.8, revolver: 1.25, uzi: 0.75, shotgun: 1.5, smg: 0.8, ak: 1.1, m4: 0.95, lmg: 1.15, sniper: 1.45, rocket: 1.8 };
@@ -20,10 +21,14 @@ export class GunRenderer {
   }
   // Which soldier somebody is: one for every seat in the room
   static kind(pid) { return KINDS[((pid % 6) + 6) % 6]; }
-  async load(pids, tick = () => {}, inf = false) {
-    const parts = [0, 0, 0], say = (i, v) => { parts[i] = v; tick(parts[0] * 0.6 + parts[1] * 0.15 + parts[2] * 0.25); }; let n = 0; const ks = [...new Set(pids.map((p) => GunRenderer.kind(p)))];
-    const [w, guns] = await Promise.all([loadWorld(this.gl, BASE, (v) => say(0, v)), loadGuns(BASE).then((g) => (say(1, 1), g)), ...ks.map((k) => this.kindOf(k).then(() => say(2, ++n / ks.length)))]); if (this.gone) { w.dispose(); throw new Error('left'); } this.world = w; this.guns = guns; this.scene.add(w.root); this.fx = new Effects(); this.scene.add(this.fx.root); this.rt = shadowTarget(1024); U.shD.value = this.rt.depthTexture; this.W = world();
+  async load(pids, tick = () => {}, inf = false, map = 0) {
+    this.map = map; const parts = [0, 0, 0], say = (i, v) => { parts[i] = v; tick(parts[0] * 0.6 + parts[1] * 0.15 + parts[2] * 0.25); }; let n = 0; const ks = [...new Set(pids.map((p) => GunRenderer.kind(p)))];
+    const [w, guns] = await Promise.all([loadWorld(this.gl, BASE, MAPS[map], (v) => say(0, v)), loadGuns(BASE).then((g) => (say(1, 1), g)), ...ks.map((k) => this.kindOf(k).then(() => say(2, ++n / ks.length)))]); if (this.gone) { w.dispose(); throw new Error('left'); } this.world = w; this.guns = guns; this.scene.add(w.root); this.fx = new Effects(); this.scene.add(this.fx.root); this.rt = shadowTarget(1024); U.shD.value = this.rt.depthTexture; this.W = world(map);
     this.gunDark = new T.ShaderMaterial({ vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.); }', colorWrite: false, side: T.DoubleSide }); this.view = new View(this.kinds[ks[0]], guns); this.viewKind = ks[0]; const q = this.snd?.make(); if (q) while (!q.next().done) await new Promise((r) => setTimeout(r)); this.needProps(inf); await this.warm();
+  }
+  // Another map: the old one goes first, so the phone never holds two. Soldiers and guns stay.
+  async change(map, tick = () => {}, inf = false) {
+    const old = this.world; this.world = null; this.end = null; this.wipe(); this.props?.dispose(); this.props = null; if (old) { this.scene.remove(old.root); old.dispose(); } const w = await loadWorld(this.gl, BASE, MAPS[map], tick); if (this.gone) { w.dispose(); throw new Error('left'); } this.world = w; this.map = map; this.W = world(map); this.scene.add(w.root); this.needProps(inf); await this.warm();
   }
   // The things you can move, made the first time somebody plays Infected
   needProps(inf) { if (inf && !this.props) this.props = new Props(this.scene, this.shade, this.world, this.gunDark); }
@@ -135,14 +140,15 @@ export class GunRenderer {
     const d = game.dead, doll = this.dolls.find((q) => q.pid === game.pid); if (!d) return; const c = doll ? doll.doll.p.chest : V(d.x, d.y + 0.6, d.z); const by = game.others.find((o) => o.pid === d.by); if (!this.dc) this.dc = { yaw: by ? Math.atan2(-(by.x - d.x), -(by.z - d.z)) : d.yaw, p: V(d.x, d.y + 1.62, d.z), a: V(c.x, c.y, c.z) }; const q = this.dc; if (by) { const t = Math.atan2(-(by.x - c.x), -(by.z - c.z)); q.yaw += Math.atan2(Math.sin(t - q.yaw), Math.cos(t - q.yaw)) * (1 - Math.exp(-dt * 2)); } q.a.lerp(V(c.x, c.y + 0.35, c.z), 1 - Math.exp(-dt * 9));
     const bx = Math.sin(q.yaw), bz = Math.cos(q.yaw), dx = bx * 0.86, dy = 0.5, dz = bz * 0.86, l = Math.hypot(dx, dy, dz), r = Math.max(0.7, this.W.ray(q.a.x, q.a.y + 0.25, q.a.z, dx / l, dy / l, dz / l, 3.1, false) - 0.25), to = V(q.a.x + (dx / l) * r, q.a.y + 0.25 + (dy / l) * r, q.a.z + (dz / l) * r); q.p.lerp(to, 1 - Math.exp(-dt * 5)); this.cam.position.copy(q.p); this.cam.up.copy(UP); this.cam.lookAt(q.a.x - bx * 0.6, q.a.y + 0.2, q.a.z - bz * 0.6);
   }
-  // The end: the best three stand on the quay with the ship behind them
-  finish(res) { this.props?.clear(); if (this.lit) { this.lit = 1; mood(1); } this.end = { res: res.slice(0, 3), t: 0, at: 0 }; for (const m of this.men.values()) this.drop(m); this.men.clear(); this.dolls = []; this.fx.clear(); for (const r of this.mineSet.values()) { this.scene.remove(r.root); this.shade.remove(r.dark.root); } this.mineSet.clear(); for (const r of this.rockSet.values()) this.scene.remove(r.root); this.rockSet.clear(); this.lights = [{ t: 0 }, { t: 0 }]; this.snd?.ambient(true); }
+  // The end: the best three stand where the map looks its best
+  finish(res) { this.props?.clear(); if (this.lit) { this.lit = 1; mood(1); } this.end = { res: res.slice(0, 3), t: 0, at: 0 }; this.wipe(); this.snd?.ambient(true); }
+  // Nobody and nothing left on the map
+  wipe() { for (const m of this.men.values()) this.drop(m); this.men.clear(); this.dolls = []; this.fx.clear(); for (const r of this.mineSet.values()) { this.scene.remove(r.root); this.shade.remove(r.dark.root); } this.mineSet.clear(); for (const r of this.rockSet.values()) this.scene.remove(r.root); this.rockSet.clear(); this.lights = [{ t: 0 }, { t: 0 }]; }
   podium(now) {
-    const e = this.end, dt = e.at ? clamp((now - e.at) / 1000, 0, 0.1) : 0.016; e.at = now; e.t += dt; U.time.value += dt; const P = GunRenderer.STAGE, sp = [[0, 0], [-0.92, 0.5], [0.92, 0.55]], cs = Math.cos(P.yaw), sn = Math.sin(P.yaw), show = [G.ak, G.shotgun, G.m4]; let list = 0; e.res.forEach((r, i) => { const m = this.man(r.pid); if (!m) return; const [a, b] = sp[i]; this.pose(m, { pid: r.pid, x: P.x + a * cs + b * sn, y: P.y, z: P.z - a * sn + b * cs, yaw: P.yaw + Math.sin(e.t * 0.5 + i) * 0.05 + [0.1, -0.25, 0.25][i], pitch: -0.12 + Math.sin(e.t * 0.8 + i * 2) * 0.02, vx: 0, vz: 0, low: 0, ground: true, aim: false, gun: show[i], sprint: false }, dt); list++; });
+    const e = this.end, dt = e.at ? clamp((now - e.at) / 1000, 0, 0.1) : 0.016; e.at = now; e.t += dt; U.time.value += dt; const [x0, y0, z0, w0] = MAPS[this.map].end, P = { x: x0, y: y0, z: z0, yaw: w0 }, sp = [[0, 0], [-0.92, 0.5], [0.92, 0.55]], cs = Math.cos(P.yaw), sn = Math.sin(P.yaw), show = [G.ak, G.shotgun, G.m4]; let list = 0; e.res.forEach((r, i) => { const m = this.man(r.pid); if (!m) return; const [a, b] = sp[i]; this.pose(m, { pid: r.pid, x: P.x + a * cs + b * sn, y: P.y, z: P.z - a * sn + b * cs, yaw: P.yaw + Math.sin(e.t * 0.5 + i) * 0.05 + [0.1, -0.25, 0.25][i], pitch: -0.12 + Math.sin(e.t * 0.8 + i * 2) * 0.02, vx: 0, vz: 0, low: 0, ground: true, aim: false, gun: show[i], sprint: false }, dt); list++; });
     const a = P.yaw + Math.sin(e.t * 0.16) * 0.28, d = 4.5 - Math.min(1, e.t / 5) * 0.5, wide = clamp((this.w / this.h - 1) * 1.45, 0, 1.55), c = this.cam, rx = Math.cos(a), rz = -Math.sin(a); c.position.set(P.x + rx * wide * 0.35 - Math.sin(a) * d, P.y + 1.28, P.z + rz * wide * 0.35 - Math.cos(a) * d); c.up.copy(UP); c.lookAt(P.x + rx * wide, P.y + 0.98, P.z + rz * wide); c.fov = 42; c.updateProjectionMatrix(); this.asp = 0; c.updateMatrixWorld(); U.eyeP.value.copy(c.position); if (this.lit) { const d = V(P.x, P.y + 1.1, P.z).sub(c.position).normalize(); U.torch.value.set(d.x, d.y, d.z, 1.7); } this.glow(dt); this.fx.write(c.position); this.shadow(list ? [1] : [], c); const gl = this.gl; gl.info.reset(); gl.clear(); gl.render(this.scene, c);
   }
   project(x, y, z, out) { const v = V(x, y, z).project(this.cam); out.x = (v.x * 0.5 + 0.5) * this.w; out.y = (0.5 - v.y * 0.5) * this.h; out.on = v.z < 1 && v.z > -1; return out; }
   dispose() { this.gone = true; this.snd?.ambient(false); for (const m of this.men.values()) this.drop(m); this.world?.dispose(); this.guns?.dispose(); this.fx?.dispose(); this.props?.dispose(); this.view?.dispose(); mood(0); for (const k of Object.values(this.kinds)) if (k && !(k instanceof Promise)) k.dispose(); this.rt?.dispose(); this.gl.dispose(); this.gl.forceContextLoss?.(); }
 }
-GunRenderer.STAGE = { x: 19.1, y: 0, z: -2.9, yaw: 0.8 };
 void unpackMan; void tall;

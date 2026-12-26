@@ -1,6 +1,7 @@
 // The Gun Game on each phone: my own running, aiming and shooting, a smooth view of everybody else, and what the host says happened.
 import { newBody, move, eye, tall, dir, hitBody, turn, DT, SLIDE } from './gmove.js';
-import { world, packMan, unpackMan, LEAD } from './gworld.js';
+import { packMan, unpackMan, LEAD } from './gworld.js';
+import { world } from './maps.js';
 import { GUNS, G, KNIFE, hurt, STAB, FLY } from './guns.js';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, t) => a + (b - a) * t;
 const NEAR = { shotgun: 13, uzi: 26, smg: 40, pistol: 34, revolver: 40 }; // Easy: how far it shoots by itself
@@ -27,7 +28,7 @@ export class GunGame {
     this.place(m.sp, m.life); this.active = true; this.io.phase('gplay', m); this.hello(m);
   }
   // Infected (igame.js) does these its own way
-  land() { return world(); }
+  land(m) { return world(m.o?.map); }
   hello(m) { if (m.late) this.toast('You\'re in!', 'Get a kill with every gun'); }
   pal() { return false; }
   legs(i) { return i; }

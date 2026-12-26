@@ -1,6 +1,6 @@
 # Turns the list of pieces into the picture of the map: patches with tiled surfaces, each with its own spot in the light map
-import json, struct, subprocess, sys, numpy as np
-D=json.load(open('pieces.json')); LAY={n:i for i,n in enumerate(['asph','conc','cwall','plaster','corr','metal','grate','tile','wood','deck','bag','dark','plain'])}; SC=dict(asph=6,conc=4,cwall=3,plaster=3.2,corr=2.24,metal=2.2,grate=1.2,tile=2.5,wood=1.3,deck=6,bag=.45,dark=1.5,plain=2)
+import json, os, struct, subprocess, sys, numpy as np
+D=json.load(open('pieces.json')); LAY={n:i for i,n in enumerate(['asph','conc','cwall','plaster','corr','metal','grate','tile','wood','deck','bag','dark','plain','sand','check','brick'])}; SC=dict(asph=6,conc=4,cwall=3,plaster=3.2,corr=2.24,metal=2.2,grate=1.2,tile=2.5,wood=1.3,deck=6,bag=.45,dark=1.5,plain=2,sand=5,check=2.4,brick=2)
 hx=lambda h:np.array([(h>>16&255)/255,(h>>8&255)/255,(h&255)/255])
 P=[]  # patches: grid of points, normals, uv, layer, tint, shine change, glow, density
 def patch(p,n=None,uv=None,l='conc',t=0xffffff,g=0,d=1.,sg=0):
@@ -80,7 +80,8 @@ def container(c):
 SURF=dict(asph=('asph',0xffffff),floor=('conc',0xd0c8bc),tile=('tile',0xffffff),conc=('conc',0xffffff),wet=('conc',0x8c867c),cwall=('cwall',0xffffff),corr=('corr',0x8fa0a4),grate=('grate',0xffffff),metal=('metal',0x5a6468),plaster=('plaster',0xffffff),roof=('asph',0x9c958a),crane=('metal',0xc98a22),deck=('deck',0xffffff),hull=('metal',0x8c8a84),white=('metal',0xe6e2d8),hatch=('metal',0x5b7a66),rail=('metal',0xc9a227),rail2=('metal',0xb8b4aa))
 def main():
     for b in D['boxes']:
-        a,c=np.array(b['a']),np.array(b['b']); l,t=SURF[b['m']]
+        if b['m'] in('air','seen'): continue
+        a,c=np.array(b['a']),np.array(b['b']); l,t=SURF.get(b['m'],('conc',0xffffff))
         if b.get('k')=='rail':
             ax=0 if b['ax']=='x' else 2; m=(a+c)/2; n=max(1,round((c[ax]-a[ax])/1.6)); y0,y1=a[1],c[1]; q=lambda s,y:np.array([s,y,m[2]]) if ax==0 else np.array([m[0],y,s])
             for i in range(n+1): s=a[ax]+.03+(c[ax]-a[ax]-.06)*i/n; bar(q(s,y0),q(s,y1),.05,l,t,d=.5)
@@ -97,6 +98,7 @@ def main():
             continue
         if b['m'] in('crane',):
             for y in np.arange(a[1],c[1]-.1,1.5): pass
+        if b['m']=='top': box(a,c,'asph',0xb5a894,'NSEWB'); box(a,c,'plaster',0xf6e3c2,'T'); continue  # a flat roof with a painted ceiling
         if b['m']=='corr' and c[1]-a[1]<.3: box(a,c,l,0x7d8a8c); continue
         box(a,c,l,t,rot='TB' if b['m']=='x' else '')
         if b['m']=='hatch':
@@ -200,7 +202,7 @@ def truck(p):
     for x in(-3.3,-2.2,2.75):
         for z in(-1,1): cyl((x,.48,z*.72),(x,.48,z*1.12),.48,'dark',0xffffff,16,3,M);cyl((x,.48,z*1.12),(x,.48,z*1.13),.24,'metal',0x9a978f,10,3,M,d=.5)
 def car(p):
-    M=(p['x'],p['z'],p['yaw'],p['y']);b=p.get('dark');t=0x3a322c if b else 0x54707e;l='dark' if b else 'metal';pr=[(-2.15,.32),(-2.18,.72),(-2.05,.90),(-1.25,.95),(-.72,1.40),(.42,1.42),(1.05,.96),(1.95,.86),(2.16,.68),(2.14,.32)];W=.88
+    M=(p['x'],p['z'],p['yaw'],p['y']);b=p.get('dark');t=0x3a322c if b else p.get('c',0x54707e);l='dark' if b else 'metal';pr=[(-2.15,.32),(-2.18,.72),(-2.05,.90),(-1.25,.95),(-.72,1.40),(.42,1.42),(1.05,.96),(1.95,.86),(2.16,.68),(2.14,.32)];W=.88
     for i in range(len(pr)-1):
         a,c=pr[i],pr[i+1];gl=i in(3,5);w=W-(.12 if a[1]>1.2 else 0);w2=W-(.12 if c[1]>1.2 else 0); q=np.array([[(a[0],a[1],w),(c[0],c[1],w2)],[(a[0],a[1],-w),(c[0],c[1],-w2)]],float); n=np.cross(q[1,0]-q[0,0],q[0,1]-q[0,0]);m=np.array([(a[0]+c[0])/2,(a[1]+c[1])/2-.7,0]); 
         if n@m<0: q=q[::-1];n=-n
@@ -329,7 +331,8 @@ def outside():
     for i in range(26): x=-190+i*15+r.uniform(-4,4);h=r.uniform(6,30);w=r.uniform(8,16); box((x,-2,-175),(x+w,h,-165),'plain',0x8c8276,'BN',d=.06)
     box((-260,-2.5,-190),(260,1.5,-160),'conc',0x7d7568,'B',d=.05)
 PROP=dict(frame=frame,lamp=lamp,pipes=pipes,srail=srail,truss=truss,crate=crate,drums=drums,pallets=pallets,barrier=barrier,sand=sand,truck=truck,car=car,dump=dump,spool=spool,coil=coil,ac=ac,dish=dish,rack=rack,forklift=forklift,desk=desk,shelf=shelf,sofa=sofa,hut=hut,crane=crane,hull=hull)
-if __name__=='__main__':
+GRID=dict(x0=-28,z0=-30,step=2,nx=29,nz=25)
+def build():
     main(); AT=1024; DN=float(sys.argv[1]) if len(sys.argv)>1 else 5.0
     # give every patch a rectangle of light dots
     cells=[]
@@ -356,6 +359,7 @@ if __name__=='__main__':
     fn=np.cross(pos[idx[:,1]]-pos[idx[:,0]],pos[idx[:,2]]-pos[idx[:,0]]); bad=(fn*nor[idx].mean(1)).sum(1)<0; print('corners',len(pos),'triangles',len(idx),'inside out',int(bad.sum()),'light dots',len(tex)); idx[bad]=idx[bad][:,::-1]
     # average color of each surface, for the light that bounces off it
     from PIL import Image
-    A=np.asarray(Image.open('out/world.webp')).astype(np.float32)/255; n=A.shape[0]//512; mean=np.array([((A[i*512:(i+1)*512])**2.2).mean((0,1)) for i in range(n)]); al=np.clip(mean[lay[idx[:,0]]]*(tin[idx[:,0]]**2.2),0,.9)
-    pos[idx].astype('<f4').tofile('m.tri'); np.concatenate([lm[idx].reshape(-1,6),al,glo[idx[:,0]][:,None]*(tin[idx[:,0]]**2.2),],1).astype('<f4').tofile('m.sur'); tex.astype('<f4').tofile('m.dot'); np.array(LAMPS,'<f4').tofile('m.lamp'); np.array([(x,y,z) for y in PY for z in np.arange(-30,19,2.) for x in np.arange(-28,29,2.)],'<f4').tofile('m.prb')
+    A=np.concatenate([np.asarray(Image.open('out/'+f)) for f in('world.webp','more.webp') if os.path.exists('out/'+f)]).astype(np.float32)/255; n=A.shape[0]//512; mean=np.array([((A[i*512:(i+1)*512])**2.2).mean((0,1)) for i in range(n)]); al=np.clip(mean[lay[idx[:,0]]]*(tin[idx[:,0]]**2.2),0,.9)
+    pos[idx].astype('<f4').tofile('m.tri'); np.concatenate([lm[idx].reshape(-1,6),al,glo[idx[:,0]][:,None]*(tin[idx[:,0]]**2.2),],1).astype('<f4').tofile('m.sur'); tex.astype('<f4').tofile('m.dot'); np.array(LAMPS,'<f4').tofile('m.lamp'); np.array([(GRID['x0']+GRID['step']*i,y,GRID['z0']+GRID['step']*k) for y in PY for k in range(GRID['nz']) for i in range(GRID['nx'])],'<f4').tofile('m.prb'); json.dump(dict(GRID,ys=PY),open('probe.json','w'))
     np.savez('map.npz',pos=pos,nor=nor,uv=uv,lm=lm,lay=lay,tin=tin,glo=glo,idx=idx,tex=tex,dk=np.array([d[0] for d in DEC]),dq=np.array([[d[1],d[2],d[3]] for d in DEC]),lamps=np.array(LAMPS),rect=np.array([[q['x'],q['y'],q['w'],q['h']] for q in P]),sw=np.array([q['sw'] for q in P]),flat=np.array([q['p'].shape[:2]==(2,2) for q in P]),p0=np.array([q['p'][0,0] for q in P]),ps=np.array([q['p'][-1,0]-q['p'][0,0] for q in P]),pt=np.array([q['p'][0,-1]-q['p'][0,0] for q in P]),pn=np.array([q['n'][0,0] for q in P]))
+if __name__=='__main__': build()

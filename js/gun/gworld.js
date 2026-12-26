@@ -1,11 +1,10 @@
 // One Gun Game, run on the host phone: who has which gun, who hit whom, claymores, rockets, coming back in, and who wins.
-import { World, DT, eye, tall, dir, hitBody, turn, newBody, SEA } from './gmove.js';
-import { SPAWNS } from './gmap.js';
+import { DT, eye, tall, dir, hitBody, turn, newBody, SEA } from './gmove.js';
+import { world } from './maps.js';
 import { GUNS, G, KNIFE, ladder, hurt, STAB, HEAL, BLAST, FLY, TRIP } from './guns.js';
 import { GunBot } from './gbot.js';
 
-export const LEAD = 240, BACK = 135, SAFE = 80, PRE = { guns: 12, mins: 10, skill: 1, back: 1 }, MODES = { guns: [6, 9, 12], mins: [5, 10, 15, 0], skill: [0, 1, 2], back: [0, 1] };
-let WORLD = null; export const world = () => (WORLD ||= new World());
+export const LEAD = 240, BACK = 135, SAFE = 80, PRE = { map: 0, guns: 12, mins: 10, skill: 1, back: 1 }, MODES = { map: [0, 1], guns: [6, 9, 12], mins: [5, 10, 15, 0], skill: [0, 1, 2], back: [0, 1] };
 const r2 = (n) => Math.round(n * 100) / 100, r3 = (n) => Math.round(n * 1000) / 1000, num = (v, a, b) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : 0);
 export const F = { low: 1, ground: 2, sprint: 4, aim: 8, empty: 16, load: 32 };
 // Where somebody is and what they are doing, as short as it gets
@@ -27,7 +26,7 @@ export class GunMatch {
   more() { return {}; }
   extra() { return {}; }
   clock() { if (this.t >= 0 && !this.over && this.left > 0 && --this.left === 0) { this.over = 1; this.time = true; this.fxq.push(['end', this.rank()[0].pid]); } }
-  get W() { return world(); }
+  get W() { return world(this.o?.map); }
   wake(h) { this.host = h; for (const q of this.ks.values()) q.hist = []; }
   gunOf(q) { return this.L[Math.min(q.lvl, this.L.length - 1)]; }
   enter(s, i, late) {
@@ -39,8 +38,8 @@ export class GunMatch {
   place(q, sp) { q.life = (q.life + 1) & 255; q.ps = { ...newBody(...sp), pid: q.pid }; q.hist = []; q.raw = packMan(q.pid, q.ps, { life: q.life, gun: this.gunOf(q), shots: 0, stabs: 0 }); q.hp = q.max = this.full(q); q.alive = true; q.safe = Math.max(0, this.t) + SAFE; q.by = -1; q.hurtT = -999; }
   // A place to come back in: far from everybody else and out of their sight
   spot(q) {
-    const O = [...this.ks.values()].filter((o) => o !== q && o.alive); let best = null, bs = -1e9; for (const [i, s] of SPAWNS.entries()) { let d = 34, seen = 0; for (const o of O) { d = Math.min(d, Math.hypot(o.ps.x - s[0], o.ps.z - s[2]) + Math.abs(o.ps.y - s[1])); if (this.W.sees(o.ps.x, eye(o.ps), o.ps.z, s[0], s[1] + 1.3, s[2])) seen++; } if (this.mines.some((m) => Math.hypot(m.x - s[0], m.z - s[2]) < 5)) d -= 20; const v = d - seen * 16 - (this.used.includes(i) ? 14 : 0) + Math.random() * 7; if (v > bs) { bs = v; best = i; } }
-    this.used.push(best); if (this.used.length > 5) this.used.shift(); return SPAWNS[best];
+    const O = [...this.ks.values()].filter((o) => o !== q && o.alive); let best = null, bs = -1e9; for (const [i, s] of this.W.spawns.entries()) { let d = 34, seen = 0; for (const o of O) { d = Math.min(d, Math.hypot(o.ps.x - s[0], o.ps.z - s[2]) + Math.abs(o.ps.y - s[1])); if (this.W.sees(o.ps.x, eye(o.ps), o.ps.z, s[0], s[1] + 1.3, s[2])) seen++; } if (this.mines.some((m) => Math.hypot(m.x - s[0], m.z - s[2]) < 5)) d -= 20; const v = d - seen * 16 - (this.used.includes(i) ? 14 : 0) + Math.random() * 7; if (v > bs) { bs = v; best = i; } }
+    this.used.push(best); if (this.used.length > 5) this.used.shift(); return this.W.spawns[best];
   }
   table() { return [...this.ks.values()].map((q) => [q.pid, q.lvl, q.kills, Math.ceil(q.hp), q.alive ? 1 : 0, q.life]); }
   drop(pid, uid, quiet) { const q = this.ks.get(pid); if (!q) return; if (uid) this.past.set(uid, Object.fromEntries(this.kept.map((k) => [k, q[k]]))); this.ks.delete(pid); this.clearMines(pid); if (!quiet) this.check(); }
