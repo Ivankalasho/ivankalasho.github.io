@@ -32,13 +32,14 @@ import { KartBot } from './kart/kbot.js';
 
 // Everything a game is made of, and what each part leaves out because the next phone can make it again
 const KINDS = { World: [World, 'def', 'S', 'L'], SeaWorld: [SeaWorld, 'def', 'S', 'L', 'alive'], Bot: [Bot], SeaBot: [SeaBot], Player: [Player], Diver: [Diver], KartMatch: [KartMatch, 'host', 'A'], KartBot: [KartBot, 'field'], Kart: [Kart], CardMatch: [CardMatch, 'host'], PusoyMatch: [PusoyMatch, 'host'], SpadesMatch: [SpadesMatch, 'host'], GammonMatch: [GammonMatch, 'host'], BonesMatch: [BonesMatch, 'host'], LastMatch: [LastMatch, 'host'], FakerMatch: [FakerMatch, 'host'], GunMatch: [GunMatch, 'host'], GunBot: [GunBot], InfMatch: [InfMatch, 'host', 'th_', 'tl'], InfBot: [InfBot] };
-const KEEP = ['phase', 'sel', 'run', 'frame', 'clock', 'lives', 'coins', 'rules', 'progress', 'talk', 'said', 'start', 'order', 'last', 'endIn', 'wipeT', 'restartIn', 'past', 'fin', 'world', 'km', 'cm'], WHO = ['pid', 'uid', 'name', 'char', 'bot', 'stats', 'done', 'left', 'wins', 'kwins', 'gwins', 'ps', 'raw', 'outAt'];
+const KEEP = ['phase', 'sel', 'run', 'frame', 'clock', 'lives', 'coins', 'rules', 'progress', 'talk', 'said', 'start', 'order', 'last', 'endIn', 'wipeT', 'restartIn', 'past', 'away', 'lock', 'rid', 'fin', 'world', 'km', 'cm'], WHO = ['pid', 'uid', 'dev', 'name', 'char', 'bot', 'stats', 'done', 'left', 'wins', 'kwins', 'gwins', 'ps', 'raw', 'outAt'];
 
 const SAVE = 'stogie-squad-progress';
+const rand = () => Math.random().toString(36).slice(2, 12), HELD = 5 * 60000, KNOWN = 3 * 3600000; // how long a place in a full room is kept for somebody who dropped out, and how long we still know them by name
 const newStats = () => ({ score: 0, coins: 0, kills: 0, rescues: 0, bubbles: 0, order: 0, height: -1 });
 
 export class Host {
-  constructor(code = null) { this.past = new Map(); this.talk = []; this.said = 0;
+  constructor(code = null) { this.past = new Map(); this.away = new Map(); this.lock = { mode: 'open', pass: '' }; this.rid = rand(); this.talk = []; this.said = 0;
     this.code = code;
     this.slots = new Map();
     this.phase = 'lobby'; this.sel = 0; this.run = 0; this.frame = 0; this.fxq = [];
@@ -59,24 +60,28 @@ export class Host {
       if (m.k === 'hello' && slot) { if (this.slots.get(slot.pid) === slot) this.welcome(slot, link, m); return; }
       if (m.k === 'hello') {
         if (m.v && m.v !== VERSION) { link.send({ k: 'old' }); setTimeout(() => link.close(), 400); return; }
-        let uid = typeof m.uid === 'string' ? m.uid.slice(0, 20) : ''; const old = uid && [...this.slots.values()].find((s) => s.uid === uid && !s.bot && !s.link?.local);
+        const S = [...this.slots.values()].filter((s) => !s.bot), dev = typeof m.d === 'string' ? m.d.slice(0, 20) : '', name = cleanName(m.name).toLowerCase(), t = this.clock || 0, quiet = (s) => !s.link || (!s.link.local && t - s.seen > 3000), called = (s) => s.name.toLowerCase() === name;
+        let uid = typeof m.uid === 'string' ? m.uid.slice(0, 20) : '', old = uid && S.find((s) => s.uid === uid && !s.link?.local);
+        // Somebody else sits there by now, on another phone that is still here: this is a new person
+        if (old && dev && old.dev && old.dev !== dev && !quiet(old)) { old = null; uid = rand(); } else if (!old && S.some((s) => s.uid === uid)) uid = rand();
+        // A phone we don't know with a name we do: somebody who dropped out and came back some other way. They get their own place back.
+        if (!old && !this.away.has(uid)) { const a = [...this.away].reverse().find(([u, q]) => t - q.at < KNOWN && q.name.toLowerCase() === name && !S.some((s) => s.uid === u)); if (a) uid = a[0]; else { old = S.find((s) => called(s) && s.char === (m.char | 0) && quiet(s) && s.link); if (old) uid = old.uid; } }
         let pid;
         if (old) { // same phone, new connection: step back into the same place, score and balloons included
-          const dead = old.link; if (dead) { dead.onmsg = dead.onclose = () => {}; dead.close(); } slot = old; pid = old.pid; old.link = link; old.name = this.freeName(m.name, old); old.seen = this.clock || 0;
+          const dead = old.link; if (dead) { dead.onmsg = dead.onclose = () => {}; dead.close(); } slot = old; pid = old.pid; old.link = link; old.name = this.freeName(m.name, old); old.seen = this.clock || 0; old.dev = dev;
         } else {
-          // Closed the game completely and came back: same name, same character, and a chair at the table that nobody is in
-          const seat = this.cm?.seats.find((q) => q.gone && q.uid && q.uid !== uid && q.char === (m.char | 0) && q.name === cleanName(m.name)); if (seat && ![...this.slots.values()].some((s) => s.uid === uid || s.uid === seat.uid) && !this.cm.seats.some((q) => q.uid === uid)) uid = seat.uid;
-          pid = this.freePid();
-          if (pid < 0) { const b = [...this.slots.values()].find((s) => s.bot); if (b) { this.drop(b.pid, true); pid = this.freePid(); } }
+          // Places in a full room are kept for a few minutes for whoever lost the connection
+          const kept = [...this.away].filter(([u, q]) => u !== uid && !q.left && t - q.at < HELD && !S.some((s) => s.uid === u)).length; pid = S.length + kept >= MAX_PLAYERS ? -2 : this.freePid();
+          if (pid === -1) { const b = [...this.slots.values()].find((s) => s.bot); if (b) { this.drop(b.pid, true); pid = this.freePid(); } }
           if (pid < 0) { link.send({ k: 'full' }); setTimeout(() => link.close(), 400); return; }
-          slot = this.addSlot({ pid, name: this.freeName(m.name), char: this.freeChar(m.char | 0), link, uid });
+          slot = this.addSlot({ pid, name: this.freeName(m.name), char: this.freeChar(m.char | 0), link, uid, dev }); this.away.delete(uid);
           const was = uid && this.phase === 'play' && this.past.get(uid); if (was) { slot.stats = was.stats; slot.left = was.left; slot.wins = was.wins; }
         }
         this.welcome(slot, link, m); return;
       }
       if (slot) this.onClient(slot, m);
     };
-    link.onclose = () => { if (slot && this.slots.get(slot.pid) === slot) this.drop(slot.pid); };
+    link.onclose = () => { if (slot && this.slots.get(slot.pid) === slot) this.drop(slot.pid, false, !!link.left); };
   }
   // Everything a phone needs to be where everybody else is. m.re: it never left, only the host changed, so what it is already showing stays.
   welcome(slot, link, m) {
@@ -87,6 +92,11 @@ export class Host {
     else if (this.phase === 'cards') this.cm.enter(slot);
     else if (re && this.fin && m.at !== 'end' && /results$/.test(this.phase)) link.send(this.fin);
   }
+  // ------------------------------------------------------------ the list of open games
+  // What the room is busy with, by the name it has on the shelf of games. Nothing while everybody is in the lobby.
+  get playing() { const C = this.cm, K = this.km; if (C) this.last1 = C instanceof PusoyMatch ? 'm-pus' : C instanceof SpadesMatch ? 'm-spa' : C instanceof GammonMatch ? 'm-gam' : C instanceof BonesMatch ? 'm-bon' : C instanceof LastMatch ? 'm-las' : C instanceof FakerMatch ? 'm-fak' : 'm-card'; else if (K) this.last1 = K instanceof InfMatch ? 'm-inf' : K instanceof GunMatch ? 'm-gun' : 'm-kart'; return this.phase === 'lobby' ? '' : this.phase === 'arena' ? 'm-kart' : C || K || /^.results$/.test(this.phase) ? this.last1 || '' : this.sea ? 'm-sea' : 'm-adv'; }
+  // How many people are in, and whether one more fits
+  get crowd() { const t = this.clock || 0, S = [...this.slots.values()], n = S.filter((s) => !s.bot).length, kept = [...this.away].filter(([u, q]) => !q.left && t - q.at < HELD && !S.some((s) => s.uid === u)).length; return { n, b: S.length - n, f: n + kept >= MAX_PLAYERS }; }
   // ------------------------------------------------------------ moving to another phone
   people() { return [...this.slots.values()].filter((s) => !s.bot && s.uid).map((s) => s.uid); }
   // Changes whenever there is something new worth passing on
@@ -106,7 +116,8 @@ export class Host {
   adopt(uid, link) { const s = [...this.slots.values()].find((q) => q.uid === uid && !q.bot && !q.link); if (!s) return false; s.link = link; s.seen = this.clock || 0; this.connect(link, s); return true; }
 
   addSlot(o) { const s = { bot: null, stats: newStats(), done: false, left: 0, wins: 0, ps: null, seen: this.clock || 0, ...o }; this.slots.set(s.pid, s); return s; }
-  drop(pid, quiet) { const s = this.slots.get(pid); if (s?.uid) this.past.set(s.uid, { stats: s.stats, left: s.left, wins: s.wins }); this.slots.delete(pid); if (this.km) this.km.drop(pid, s?.uid, quiet); if (this.cm) this.cm.drop(pid); this.sendLobby(); }
+  // left: they said goodbye, so nobody has to keep a place for them
+  drop(pid, quiet, left = false) { const s = this.slots.get(pid); if (s?.uid && !s.bot) { this.away.delete(s.uid); this.away.set(s.uid, { name: s.name, at: this.clock || 0, left }); if (this.away.size > 24) this.away.delete(this.away.keys().next().value); } if (s?.uid) this.past.set(s.uid, { stats: s.stats, left: s.left, wins: s.wins }); this.slots.delete(pid); if (this.km) this.km.drop(pid, s?.uid, quiet); if (this.cm) this.cm.drop(pid); this.sendLobby(); }
   get busy() { return this.phase === 'play' || this.phase === 'kart' || this.phase === 'gun' || this.phase === 'cards'; }
 
   addBot() { // also between games at a table, when somebody left and the host sets up the next one
@@ -129,7 +140,7 @@ export class Host {
   }
   onClient(s, m) {
     s.seen = this.clock || 0;
-    if (m.k === 'toss') { this.toss(s, m.p, m.i); return; }
+    if (m.k === 'toss') { this.toss(s, m.p, m.i); return; } if (m.k === 'seat') { const no = this.cm?.sitIn?.(s); if (no) s.link?.send({ k: 'why', t: no }); return; }
     if (m.k === 'say') { this.chat(s, m.t); return; }
     if (/^[CPSGDUF]a$/.test(m.k)) { if (this.cm) this.cm.client(s, m); return; }
     if (m.k === 'Kp' || m.k === 'Ke' || m.k === 'Wp' || m.k === 'We') { if (this.km) this.km.client(s, m); return; }

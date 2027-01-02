@@ -8,10 +8,10 @@ const BEAT = 500, QUIET = 4000, CUT = 1200, NAP = 2500, PART = 7000;
 const now = () => performance.now();
 
 // What the game talks through. It stays the same whether the line is somebody's way to the host or only a spare.
-class Port { constructor(line) { this.line = line; this.onmsg = this.onclose = () => {}; } send(m) { this.line.link.send(m); } sendFast(m) { this.line.link.sendFast(m); } close() { this.line.link.close(); } }
+class Port { constructor(line) { this.line = line; this.left = false; this.onmsg = this.onclose = () => {}; } send(m) { this.line.link.send(m); } sendFast(m) { this.line.link.sendFast(m); } close() { this.line.link.close(); } }
 
 export class Crew {
-  // io: { uid, people() -> everybody in the room, freeze() -> the whole game as text, clock() -> how long the game has been running, mark() -> changes when the game does, live(), join(port, uid), lead(text, from, gone), down(), follow(port), lost(), looking(status), fail(error), door(status) }
+  // io: { uid, people() -> everybody in the room, freeze() -> the whole game as text, clock() -> how long the game has been running, mark() -> changes when the game does, live(), join(port, uid), lead(text, from, gone), down(), follow(port), lost(), looking(status), fail(error), door(status), ready() -> a promise, before this phone takes a room nobody answers for }
   constructor(io) {
     this.io = io; this.me = io.uid; this.code = ''; this.term = 0; this.lead = this.owner = this.next = ''; this.ids = new Map(); this.lines = new Map(); this.every = new Set(); this.main = null; this.saved = null; this.sent = ''; this.sentAt = 0; this.sn = 0; this.door = null; this.doors = []; this.st = null; this.back = null; this.over = false; this.heard = this.last = now(); this.n = 0; this.missing = new Map(); this.asking = false; this.since = 0; this.clk = 0; this.woke = -1e9;
     this.timer = setInterval(() => { try { this.beat(); } catch (e) { if (!this.bad) { this.bad = true; console.error(e); } } }, BEAT);
@@ -22,13 +22,20 @@ export class Crew {
   // ------------------------------------------------------------ opening and joining
   async open(status) { const d = await openRoom((l) => this.take(l), (s) => this.io.door(s)); if (this.over) { d.close(); throw new Error('stopped'); } this.door = d; this.doors.push(d); this.code = d.code; this.lead = this.owner = this.me; this.term = 1; this.tune(); return d.code; }
   join(code, link) { this.code = code; const L = this.take(link); this.tune(); return this.on(L, true); }
+  // What this phone needs to find its way back in after it was closed completely, and how it gets back in with that
+  get trail() { return { code: this.code, me: this.me, term: this.term, lead: this.lead, owner: this.owner, next: this.next, ids: [...this.ids] }; }
+  get copy() { return this.leading ? this.io.freeze() : this.saved?.text || ''; }
+  resume(s, text) {
+    const led = s.lead === this.me; this.code = s.code; this.term = s.term; this.owner = s.owner; this.ids = new Map(s.ids.filter(([u]) => u !== this.me)); this.lead = led ? '?' : s.lead; this.next = led ? this.me : s.next; this.alone = !this.ids.size; if (text) this.saved = { n: -1, text, old: true }; this.tune();
+    if (this.saved && this.alone) this.rise(false); else { this.rejoin(); if (led) this.tried = now() - 4000; } // nobody else was in the room, so nobody else can have it
+  }
   tune() { station((l) => this.take(l), (id) => { this.ids.set(this.me, id); this.hail(); if (this.leading) this.post(); }).then((s) => { if (this.over) s.close(); else this.st = s; }).catch(() => { if (!this.over) setTimeout(() => this.tune(), 5000); }); }
   hello(L, again) { L.link.send({ k: 'Nhi', u: this.me, id: this.ids.get(this.me) || '', t: this.term, l: this.lead, lid: this.ids.get(this.lead) || '', c: this.clock, a: again ? 1 : 0 }); }
   hail() { for (const L of this.every) this.hello(L, true); }
 
   // ------------------------------------------------------------ lines
   take(link) { const L = { link, uid: '', at: now(), sees: true, since: now(), hears: 0, says: '', n: 0, dead: false, port: null }; this.every.add(L); link.onmsg = (m) => { L.at = now(); this.got(L, m); }; link.onclose = () => this.shut(L); this.hello(L); return L; }
-  name(L, u) { if (!u || L.uid === u) return; L.uid = u; const was = this.lines.get(u); this.lines.set(u, L); this.missing.delete(u); if (was && was !== L && !was.port && was !== this.main) was.link.close(); if (!this.leading && u === this.lead && !this.over && (this.back || !this.main || this.main.dead || (this.main !== L && now() - this.heard > 1200))) this.on(L); }
+  name(L, u) { if (!u || L.uid === u) return; const had = L.uid; L.uid = u; if (had && this.lines.get(had) === L) { const o = [...this.every].find((q) => q !== L && q.uid === had && !q.dead); if (o) this.lines.set(had, o); else this.lines.delete(had); } const was = this.lines.get(u); this.lines.set(u, L); this.missing.delete(u); if (was && was !== L && !was.port && was !== this.main) was.link.close(); if (!this.leading && u === this.lead && !this.over && (this.back || !this.main || this.main.dead || (this.main !== L && now() - this.heard > 1200))) this.on(L); }
   shut(L) {
     if (L.dead) return; L.dead = true; this.every.delete(L); if (this.lines.get(L.uid) === L) this.lines.delete(L.uid); const p = L.port; L.port = null; if (this.over) return;
     if (this.leading) { if (L.uid && this.ids.has(L.uid) && !L.left && !this.lines.has(L.uid)) this.missing.set(L.uid, now()); p?.onclose(); } else if (L === this.main) this.heard = Math.min(this.heard, now() - QUIET + CUT); // no need to wait and see
@@ -47,7 +54,7 @@ export class Crew {
       case 'Ns': { if (L.uid !== this.lead || typeof m.d !== 'string') return; if (this.part?.n !== m.n) this.part = { n: m.n, l: [] }; this.part.l[m.i] = m.d; if (this.part.l.filter((q) => q !== undefined).length === m.c) { this.saved = { n: m.n, text: this.part.l.join(''), old: false }; this.part = null; } break; }
       case 'Nt': if (L.uid === this.lead && m.t === this.term && this.saved?.n === m.n) this.rise(!!m.gone, !!m.v); break;
       case 'Nl': this.judge(L, m.t, m.l, m.id, m.c); break;
-      case 'Nx': L.left = true; this.ids.delete(L.uid); this.missing.delete(L.uid); L.link.close(); break;
+      case 'Nx': L.left = true; if (L.port) L.port.left = true; this.ids.delete(L.uid); this.missing.delete(L.uid); L.link.close(); break;
     }
   }
   // Who runs the room, when two phones don't agree. After a handover it's the one it was handed to. If two phones both think they run it (one
@@ -126,7 +133,7 @@ export class Crew {
     if (mine && !fine && !this.saved.old) { if (others.length) this.rise(false); else this.ask(); } else if (fine || !this.main || this.main.dead ? quiet > QUIET + (this.next && this.next !== this.me && !fine ? 5000 : 0) : quiet > (t - this.woke < 12000 ? QUIET : 10000)) this.rejoin();
   }
   // Nobody else to compare with: make sure it isn't this phone that has no internet
-  ask() { if (this.asking) return; this.asking = true; const lead = this.lead, heard = this.heard; online().then((ok) => { this.asking = false; if (ok && !this.over && this.lead === lead && this.heard === heard && this.saved && !document.hidden) this.rise(false); }); }
+  ask() { if (this.asking) return; this.asking = true; const lead = this.lead, heard = this.heard; online().then(async (ok) => { if (ok && this.io.ready) await this.io.ready(); this.asking = false; if (ok && !this.over && this.lead === lead && this.heard === heard && this.saved && !document.hidden) this.rise(false); }); }
 }
 
 async function online() { if (navigator.onLine === false) return false; const c = new AbortController(), t = setTimeout(() => c.abort(), 2500); try { return (await fetch('js/version.js?ping=' + Date.now(), { method: 'HEAD', cache: 'no-store', signal: c.signal })).ok; } catch { return false; } finally { clearTimeout(t); } }

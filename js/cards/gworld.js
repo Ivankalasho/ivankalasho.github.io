@@ -1,6 +1,7 @@
 // A night of backgammon, run on the host phone: the dice, whose turn it is, the score and who owes who.
 // One against one, where the winner stays and the next person waiting sits down, or two teams who take turns rolling.
 import { squareUp } from './poker.js';
+import { takeChair } from './seats.js';
 import { fresh, legal, shift, land, without, winKind, MEN } from './gammon.js';
 import { pick, wantDouble, wantTake } from './gbrain.js';
 
@@ -78,6 +79,8 @@ export class GammonMatch {
     const no = m.a === 'roll' ? this.roll(i) : m.a === 'double' ? this.double(i) : m.a === 'take' ? this.answer(i, true) : m.a === 'drop' ? this.answer(i, false) : m.a === 'move' ? this.move(i, m.f, m.p) : m.a === 'undo' ? this.undo(i) : m.a === 'done' ? this.done(i) : m.a === 'quit' ? this.quit(i) : null; if (no) { slot.link.send({ k: 'Gx', run: this.run, why: no }); if (step) this.push(); }
   }
   enter(slot) { const i = this.seats.findIndex((s) => s.gone && s.uid && s.uid === slot.uid); if (i >= 0) { const s = this.seats[i]; Object.assign(s, { gone: false, pid: slot.pid, name: slot.name, char: slot.char }); } this.known(slot); this.sendLog(slot); if (i >= 0) this.push(); else slot.link.send(this.view(this.at(slot.pid))); }
+  sitIn(slot) { return takeChair(this, slot); }
+  rekey(was, now) { this.rest?.delete(now); this.keys = this.keys.map((l) => l.map((q) => (q === was ? now : q))); this.line = this.line.filter((q) => q !== now && q !== was); }
   drop(pid) { const i = this.at(pid); if (i < 0) return; const s = this.seats[i]; s.gone = true; s.pid = -1 - i; s.away = this.clock; this.push(); }
   view(i) {
     const wait = this.o.teams ? [] : this.waiting(), done = this.phase === 'game' || this.phase === 'over';

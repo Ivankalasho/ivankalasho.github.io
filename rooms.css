@@ -1,0 +1,26 @@
+/* Open games: the list behind Join, the passcode, and coming back to a game */
+.rooms { width: min(800px, 100%); height: 100%; max-height: 420px; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px; } .rmtop { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-right: 30px; } .rmtop h2 { white-space: nowrap; }
+#rm-list { flex: 1; min-height: 0; overflow: auto; touch-action: pan-y; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 10px; align-content: start; padding: 3px; } #rm-list[hidden], #rm-none[hidden] { display: none; }
+.rm { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: 11px; min-height: 72px; padding: 6px 11px 6px 7px; text-align: left; border-radius: 15px; border: 3px solid rgba(255, 201, 61, .7); background: rgba(20, 5, 2, .5); color: #fff; } .rm:active { transform: scale(.98); } .rm canvas { width: 92px; height: 58px; object-fit: contain; border-radius: 10px; background: linear-gradient(var(--c1), var(--c2)); } .rm span { min-width: 0; } .rm b { display: block; font: 800 20px/1.1 var(--ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .rm small { display: block; font: 600 16px/1.2 var(--ui); color: var(--paper); margin-top: 3px; }
+.rm em { font: 400 17px/1 var(--disp); color: var(--ink); background: linear-gradient(#ffe06a, #f7a81b); border-radius: 11px; padding: 11px 12px 10px; } .rm em.lk { background: linear-gradient(#bfe9ff, #57b4ec); } .rm em.no { background: rgba(255, 243, 214, .25); color: #fff; }
+#rm-none { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; } #rm-none p { font-size: 21px; color: var(--paper); margin: 0; } #rm-none i { display: none; width: 46px; height: 46px; border-radius: 50%; border: 7px solid rgba(255, 248, 228, .85); animation: puff 1.5s ease-out infinite; } #rm-none.wait i { display: block; }
+#b-join { position: relative; } #n-open { position: absolute; top: -13px; right: -10px; font: 800 15px/1 var(--ui); font-style: normal; color: #fff; background: #1f9d55; border: 2px solid #fff; border-radius: 12px; padding: 4px 8px; text-shadow: none; white-space: nowrap; }
+
+/* The way back gets a line of its own on the front page */
+@media (orientation: landscape) { #b-back { margin-inline: calc(50% - 150px); white-space: nowrap; } .menu:has(#b-back:not([hidden])) { width: 100%; gap: 14px 18px; } }
+
+/* Who can join */
+.pick3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } .passrow { display: flex; align-items: center; gap: 12px; margin-top: 10px; font: 800 19px/1 var(--ui); } .passrow small { font: 600 16px/1.1 var(--ui); color: var(--paper); } .passrow .num { width: 104px; letter-spacing: .08em; } .passrow.off { opacity: .45; } #sh-body .gobar .say { font-size: 16px; }
+#b-lock { max-width: 100%; } .passrow ~ .gobar .btn { margin-left: auto; }
+
+/* A computer's chair is free for whoever came in late */
+#b-seat { position: fixed; z-index: 12; left: 50%; bottom: calc(10px + var(--sab)); transform: translateX(-50%); animation: seat 1.6s ease-in-out infinite; white-space: nowrap; }
+/* Out of the way of whatever there is to see on each table */
+#b-seat:is([data-g=spades], [data-g=bones], [data-g=last]) { left: auto; right: calc(14px + var(--sar)); bottom: calc(14px + var(--sab)); transform: none; } #b-seat[data-g=faker] { left: auto; right: calc(12px + var(--sar)); bottom: auto; top: calc(62px + var(--sat)); transform: none; } #b-seat[data-g=gammon] { left: 73%; bottom: auto; top: 50%; transform: translate(-50%, -50%); }
+@keyframes seat { 50% { box-shadow: 0 0 0 2.5px var(--ink), 0 5px 0 2px #8a4a00, 0 0 24px 6px rgba(255, 214, 90, .75); } }
+
+@media (max-width: 700px) and (orientation: landscape) { .rm { grid-template-columns: 74px minmax(0, 1fr) auto; gap: 8px; min-height: 62px; } .rm canvas { width: 74px; height: 47px; } .rm b { font-size: 18px; } .rm small { font-size: 15px; } .rm em { font-size: 15px; padding: 9px 9px 8px; } #rm-list { grid-template-columns: minmax(0, 1fr); gap: 8px; } .pick3 .opt { padding: 8px 10px; } .pick3 .opt b { font-size: 18px; } .pick3 .opt span { font-size: 15px; } }
+@media (max-height: 400px) and (orientation: landscape) { #room #qr { width: min(112px, 31vh); padding: 5px; } #room #code { font-size: 32px; } #room .btn.small { padding-block: 8px 7px; } #room { gap: 5px; } .rooms { padding: 11px 13px 13px; } }
+@media (max-width: 620px) and (orientation: landscape) { .castbar:has(#buddies:not([hidden])) .ttl { display: none; } .castbar:has(#buddies:not([hidden])) #b-name { margin-right: auto; } #room { padding-inline: 8px; } #b-lock { font-size: 14.5px; padding-inline: 10px; } }
+@media (orientation: portrait) { .pick3 { grid-template-columns: minmax(0, 1fr); } .passrow { flex-wrap: wrap; } .rooms { max-height: none; } }
+@media (orientation: portrait) and (max-height: 620px) { .menu:has(#b-back:not([hidden])) { gap: 11px; } .menu:has(#b-back:not([hidden])) .btn { font-size: 19px; padding-block: 11px 10px; } #s-title:has(#b-back:not([hidden])) .logo { margin-top: 2vh; font-size: 62px; } }

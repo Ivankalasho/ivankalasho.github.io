@@ -4,6 +4,7 @@
 import { shuffle, suit } from './rules.js';
 import { squareUp } from './poker.js';
 import { levelOf } from './levels.js';
+import { takeChair } from './seats.js';
 import { Thinker, chooseEasy, tellEasy, countEasy } from './sbrain.js';
 import { legal, whyNot, winning, isSpade, byHand, scoreSide, estimate, nilRisk, tell, count, choose, NIL, BLIND, BEHIND, BAG_LIMIT, BAG_COST } from './spades.js';
 
@@ -72,6 +73,7 @@ export class SpadesMatch {
   // ------------------------------------------------------------ people and messages
   client(slot, m) { if (m.k !== 'Sa' || m.run !== this.run) return; const i = this.at(slot.pid); if (i < 0) return; const no = m.a === 'look' ? this.look(i, false) : m.a === 'blind' ? this.look(i, true) : m.a === 'tell' ? this.tell(i, m.n, m.m, !!m.nil) : m.a === 'count' ? this.count(i, m.n, !!m.nil) : m.a === 'play' ? this.play(i, m.c) : null; if (no) slot.link.send({ k: 'Sx', run: this.run, why: no }); }
   enter(slot) { const i = this.seats.findIndex((s) => s.gone && s.uid && s.uid === slot.uid); if (i >= 0) { const s = this.seats[i]; Object.assign(s, { gone: false, pid: slot.pid, name: slot.name, char: slot.char }); Object.assign(this.folk[s.f], { name: slot.name, char: slot.char }); this.sendLog(slot); this.push(); } else { this.sendLog(slot); slot.link.send(this.view(this.at(slot.pid))); } }
+  sitIn(slot) { this.bench.delete(this.key(slot)); return takeChair(this, slot); }
   drop(pid) { const i = this.at(pid); if (i < 0) return; const s = this.seats[i]; s.gone = true; s.pid = -1 - i; s.away = this.clock; this.push(); }
   view(i) {
     const me = this.seats[i], done = this.phase === 'hand' || this.phase === 'over';

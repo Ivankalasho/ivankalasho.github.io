@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="faker.css">
 <link rel="stylesheet" href="gun.css">
 <link rel="stylesheet" href="learn.css">
+<link rel="stylesheet" href="rooms.css">
 <link rel="stylesheet" href="chat.css">
 </head>
 <body>
@@ -37,10 +38,16 @@
   <p class="tag">A party game for up to 6 phones</p>
   <div class="mini"><button class="link" id="b-install">Put it on my phone</button><button class="link" id="b-how">How to play</button><button class="link" id="b-snd">Sound</button></div>
   <div class="menu">
+    <button class="btn gold" id="b-back" hidden>Back to your game</button>
     <button class="btn" id="b-host">Start a room</button>
-    <button class="btn gold" id="b-join">Join a room</button>
+    <button class="btn gold" id="b-join">Join a room<i id="n-open" hidden></i></button>
     <button class="btn" id="b-solo">Play on my own</button>
   </div>
+</section>
+
+<section class="screen" id="s-rooms" hidden>
+  <div class="card rooms"><button class="x" id="b-roomsback" aria-label="Back">×</button><div class="rmtop"><h2>Open games</h2><button class="btn small ghost" id="b-code">I have a code</button></div>
+    <div id="rm-list"></div><div id="rm-none"><i></i><p></p><button class="btn small" id="b-rmhost" hidden>Start a room</button></div></div>
 </section>
 
 <section class="screen" id="s-keys" hidden>
@@ -49,7 +56,7 @@
 
 <section class="screen" id="s-lobby" hidden>
   <div class="lobby">
-    <aside class="card room" id="room"><p>Scan this, or type the code</p><div id="qr"></div><div id="code"></div><b id="count"></b><button class="btn small ghost" id="b-share">Send the link</button><small id="netstate"></small></aside>
+    <aside class="card room" id="room"><p>Scan this, or type the code</p><div id="qr"></div><div id="code"></div><b id="count"></b><button class="btn small ghost" id="b-share">Send the link</button><button class="btn small ghost" id="b-lock" hidden></button><small id="netstate"></small></aside>
     <aside class="card room" id="soloside"><h2>Your crew</h2><p>Bring computer buddies along. They can pop your bubble, and they battle back in karts.</p></aside>
     <div class="cast"><div class="castbar"><div class="ttl"><h2 id="l-title">Pick your character</h2><p id="perk"></p></div><button class="btn small ghost" id="b-name">Name: You</button><div class="buddies" id="buddies"><span>Buddies</span><button class="step" id="b-less" aria-label="Remove a buddy">−</button><b id="n-bots">0</b><button class="step" id="b-more" aria-label="Add a buddy">+</button></div></div><div id="chars"></div>
       <div class="lobbybar"><button class="btn big gold" id="b-games">Pick a game</button><button class="btn small ghost" id="b-learn" hidden>Learn Spades</button><p id="l-wait" hidden>Waiting for the host to pick a game…</p><button class="btn small ghost chatb"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.6 21l4.7-2.3c.9.2 1.8.3 2.7.3 5.500 0 10-3.600 10-8s-4.500-8-10-8z"/></svg>Chat</button></div></div>
@@ -100,6 +107,7 @@
 
 <section class="screen" id="s-end" hidden><div class="card end"><h2 id="e-title"></h2><p id="e-sub"></p><div id="podium"></div><div id="e-pay" hidden></div><div class="row"><button class="btn small ghost" id="b-elobby">Lobby</button><button class="btn small ghost chatb"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.6 21l4.7-2.3c.9.2 1.8.3 2.7.3 5.500 0 10-3.600 10-8s-4.500-8-10-8z"/></svg>Chat</button><button class="btn small ghost" id="b-emap">Change level</button><button class="btn" id="b-cont">Continue</button><p id="e-wait" hidden>Waiting for the host…</p></div></div></section>
 
+<button class="btn small gold" id="b-seat" hidden></button>
 <div class="sheet" id="sheet" hidden><div class="card"><button class="x" id="sh-x" aria-label="Close">×</button><div id="sh-body"></div></div></div>
 <button class="ico chatb" id="b-chat" aria-label="Chat" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.6 21l4.7-2.3c.9.2 1.8.3 2.7.3 5.500 0 10-3.600 10-8s-4.500-8-10-8z"/></svg></button>
 <div id="talk"></div>

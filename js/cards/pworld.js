@@ -25,8 +25,8 @@ export class PusoyMatch {
 
   // ------------------------------------------------------------ a hand
   deal() {
-    // Somebody new sits down if there's a chair, with the same money everybody else was given
-    for (const s of this.host.slots.values()) if (this.at(s.pid) < 0 && !this.bench.has(s.uid || s.pid) && this.seats.filter((q) => !q.gone).length < SEATS) this.sit(s, this.o.start);
+    // Somebody new sits down, with the same money everybody else was given. If every chair is taken, a computer player gets up for a person.
+    const free = () => this.seats.filter((q) => !q.gone).length < SEATS; for (const s of [...this.host.slots.values()].filter((q) => this.at(q.pid) < 0 && !this.bench.has(q.uid || q.pid)).sort((a, b) => !!a.bot - !!b.bot)) { if (!free() && !s.bot) { const i = this.seats.findIndex((q) => q.bot && !q.gone), q = this.seats[i], pid = q?.pid; if (q) { Object.assign(q, { gone: true, pid: -1 - i, away: this.clock }); this.host.drop(pid, true); } } if (free() && this.host.slots.get(s.pid) === s) this.sit(s, this.o.start); }
     if (this.seats.filter((s) => !s.gone).length < NEED) return 'You need at least two players.'; const deck = shuffle([...Array(52).keys()]), rec = { n: ++this.n, put: {}, lines: [], sw: -1, win: {}, half: [], net: [] }; this.muck.clear(); this.was = {}; this.cube = 1; this.by = -1; this.falls = [];
     this.seats.forEach((s, i) => { Object.assign(s, { in: !s.gone, hand: s.gone ? [] : deck.splice(-13).sort((a, b) => a - b), lines: null, ok: false, out: false, at: 1, think: 150 + Math.floor(Math.random() * 260) }); });
     for (const k of POTS) { const P = this.pots[k]; if (!P) continue; const a = rec.put[k] = P.ante + (P.fresh ? P.seed : 0); this.was[k] = P.fresh; P.fresh = false; for (const i of this.playing) { this.seats[i].bal -= a; P.put[i] = (P.put[i] || 0) + a; P.v += a; } } this.rec = rec; this.phase = 'set'; this.pick = -1; this.push(); return null;

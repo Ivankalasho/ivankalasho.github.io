@@ -8,7 +8,7 @@ export const CODE_LETTERS = LETTERS;
 export const CODE_LEN = 4;
 
 const q = new URLSearchParams(location.search);
-const LOCAL = q.get('net') === 'local';
+export const LOCAL = q.get('net') === 'local';
 
 export function makeCode() {
   let s = '';
@@ -170,6 +170,24 @@ export function joinRoom(code, onStatus = () => {}, keep = false) {
     });
   })();
   return { done, stop: () => { stopped = true; quit(); } };
+}
+
+// One name at the matchmaker, for short notes between phones that aren't connected: that's how the list of open games works (see board.js).
+// on(from, note) gets what arrives. state: 'up', 'down' (it keeps trying) or 'taken' (somebody else has that name)
+export class Post {
+  static full(name) { return PREFIX + name; }
+  constructor(name, on, state) { this.name = PREFIX + name; this.on = on; this.state = state; this.token = Math.random().toString(36).slice(2); this.up = this.over = false; this.pause = 1000; this.beat = setInterval(() => this.raw({ type: 'HEARTBEAT' }), 5000); this.open(); }
+  open() {
+    clearTimeout(this.again); if (this.over) return; if (LOCAL) { this.local(); return; } const at = q.get('ph'), base = at ? `ws://${at}:${+(q.get('pp') || 9000)}/` : 'wss://0.peerjs.com/'; let s; try { s = this.ws = new WebSocket(`${base}peerjs?key=peerjs&id=${this.name}&token=${this.token}&version=1.5.5`); } catch { this.again = setTimeout(() => this.open(), 5000); return; }
+    s.onmessage = (e) => { if (s !== this.ws || this.over) return; let m; try { m = JSON.parse(e.data); } catch { return; } if (m.type === 'OPEN') { this.up = true; this.pause = 1000; this.state('up'); } else if (m.type === 'ID-TAKEN') this.state('taken'); else if (m.type === 'OFFER' && m.payload && typeof m.src === 'string') this.on(m.src, m.payload); };
+    s.onclose = () => { if (s !== this.ws || this.over) return; this.up = false; this.again = setTimeout(() => this.open(), this.pause); this.pause = Math.min(this.pause * 2, 15000); this.state('down'); };
+  }
+  raw(m) { if (this.ws?.readyState === 1) try { this.ws.send(JSON.stringify(m)); } catch { /* closing */ } }
+  send(to, m) { if (LOCAL) this.ch?.postMessage({ to, from: this.name, m }); else if (this.up) this.raw({ type: 'OFFER', dst: to, payload: m }); }
+  // The phone was asleep: the line may be dead without looking it
+  refresh() { if (this.over || LOCAL) return; const s = this.ws; this.ws = null; this.up = false; try { s?.close(); } catch { /* already gone */ } this.open(); }
+  close() { if (this.over) return; this.over = true; this.up = false; clearInterval(this.beat); clearTimeout(this.again); try { this.ws?.close(); } catch { /* already gone */ } this.ch?.close(); this.ch = null; }
+  local() { const ch = this.ch = new BroadcastChannel(PREFIX + 'post'); let free = true; ch.onmessage = ({ data: d }) => { if (this.over) return; if (d.claim === this.name && d.by !== this.token) ch.postMessage({ held: this.name, by: d.by }); else if (d.held === this.name && d.by === this.token && !this.up) free = false; else if (d.to === this.name && this.up) this.on(d.from, d.m); }; ch.postMessage({ claim: this.name, by: this.token }); setTimeout(() => { if (this.over) return; if (free) { this.up = true; this.state('up'); } else this.state('taken'); }, 60); }
 }
 
 // ---------------------------------------------------------------- same-browser channel

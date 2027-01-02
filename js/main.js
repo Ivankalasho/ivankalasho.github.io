@@ -6,7 +6,7 @@ import { SeaGame } from './ocean/ogame.js';
 import { SeaRenderer } from './ocean/orender.js';
 import { drawPowerIcon, drawCrown, pearl } from './ocean/oart.js';
 import { P } from './ocean/omap.js';
-import { joinRoom, CODE_LETTERS, CODE_LEN } from './net.js';
+import { joinRoom, CODE_LETTERS, CODE_LEN, LOCAL } from './net.js';
 import { Crew } from './crew.js';
 import { Renderer } from './render.js';
 import { MapView } from './map.js';
@@ -40,6 +40,7 @@ import { drawShelf as bonesShelf, boneSheets } from './cards/bart.js';
 import { drawShelf as lastShelf, lastSheets } from './cards/lart.js';
 import { drawChip } from './cards/chips.js';
 import { Chat } from './chat.js';
+import { Listing, Finder } from './board.js';
 import { Toss } from './toss.js';
 
 const $ = (id) => document.getElementById(id), show = (id, v = true) => { $(id).hidden = !v; };
@@ -70,25 +71,25 @@ const tossing = () => !!link && !school.on && (atTable(screen) || screen === 'lo
 const toss = new Toss({ send: io.send, sfx: io.sfx, buzz: io.buzz, note: (t) => note(t), me: () => game.pid, folk: () => game.players, face: (cv, c, how) => (cv.pose ? cv.pose(how) : bust(cv, c, how)), on: tossing, shy: () => store.get('toss', '1') === '0', did: () => store.set('tossed', 1) });
 $('ch-toss').append(toss.icon()); $('ch-toss').onclick = () => { chat.close(); toss.open(-1); };
 let beat = 0;
-const onMsg = (m) => { if (!m || typeof m !== 'object') return; if (m.k === 'hi') return; if (m.k === 'old') { leave(); note('Your games are different versions. Close it on both phones, then open it again.'); return; } if (m.k === 'welcome' && m.uid) setUid(m.uid); if (m.k === 'chat' || m.k === 'chats') chat.msg(m); else if (m.k === 'toss') toss.msg(m); else if (m.k[0] === 'K') kart.msg(m); else if (m.k[0] === 'W') gunS.msg(m); else if (m.k[0] === 'C') cards.msg(m); else if (m.k[0] === 'P') pusoy.msg(m); else if (m.k[0] === 'S') spades.msg(m); else if (m.k[0] === 'G') gammon.msg(m); else if (m.k[0] === 'D') bones.msg(m); else if (m.k[0] === 'U') last1.msg(m); else if (m.k[0] === 'F') faker.msg(m); else { game.msg(m); if (m.k === 'welcome' || m.k === 'lobby') { kart.msg(m); gunS.msg(m); } } };
+const onMsg = (m) => { if (!m || typeof m !== 'object') return; if (m.k === 'hi') return; if (m.k === 'old') { outdated(); return; } if (m.k === 'why') { note(m.t); return; } if (m.k === 'welcome' && m.uid) setUid(m.uid); if (m.k === 'chat' || m.k === 'chats') chat.msg(m); else if (m.k === 'toss') toss.msg(m); else if (m.k[0] === 'K') kart.msg(m); else if (m.k[0] === 'W') gunS.msg(m); else if (m.k[0] === 'C') cards.msg(m); else if (m.k[0] === 'P') pusoy.msg(m); else if (m.k[0] === 'S') spades.msg(m); else if (m.k[0] === 'G') gammon.msg(m); else if (m.k[0] === 'D') bones.msg(m); else if (m.k[0] === 'U') last1.msg(m); else if (m.k[0] === 'F') faker.msg(m); else { game.msg(m); if (m.k === 'welcome' || m.k === 'lobby') { kart.msg(m); gunS.msg(m); } } };
 
 // ---------------------------------------------------------------- screens
-const SCREENS = ['title', 'keys', 'lobby', 'map', 'arena', 'play', 'cards', 'pusoy', 'spades', 'gammon', 'bones', 'last', 'faker', 'gun', 'end'], TABLES = Object.keys(tables), atTable = (s) => TABLES.includes(s);
+const SCREENS = ['title', 'rooms', 'keys', 'lobby', 'map', 'arena', 'play', 'cards', 'pusoy', 'spades', 'gammon', 'bones', 'last', 'faker', 'gun', 'end'], TABLES = Object.keys(tables), atTable = (s) => TABLES.includes(s);
 let fresh = false; // a newer version has been downloaded
 function go(s) {
-  if (s === 'title' && fresh) { location.reload(); return; }
-  if (school.on && s !== screen && !['title', 'keys', 'lobby', 'end'].includes(s)) { school.close(); setTimeout(() => note('The game is starting! Finish the guide later, under How to play.'), 300); } screen = s; for (const n of SCREENS) show('s-' + n, n === s); document.body.classList.toggle('wide', ['map', 'play', 'arena', 'gun', 'end'].includes(s) || atTable(s)); document.body.classList.toggle('cards', atTable(s)); document.body.classList.toggle('alone', !code); show('b-chat', s === 'map' || s === 'arena');
+  if (s === 'title' && fresh && !back) { location.reload(); return; }
+  if (school.on && s !== screen && !['title', 'rooms', 'keys', 'lobby', 'end'].includes(s)) { school.close(); setTimeout(() => note('The game is starting! Finish the guide later, under How to play.'), 300); } screen = s; for (const n of SCREENS) show('s-' + n, n === s); document.body.classList.toggle('wide', ['map', 'play', 'arena', 'gun', 'end'].includes(s) || atTable(s)); document.body.classList.toggle('cards', atTable(s)); document.body.classList.toggle('alone', !code); show('b-chat', s === 'map' || s === 'arena');
   toss.clear(); show('ch-toss', tossing()); clearTimeout(go.tip); const tip = () => { if (s === 'pusoy' && pusoy.busyShow) { go.tip = setTimeout(tip, 3000); return; } if (school.on) { go.tip = setTimeout(tip, 5000); return; } if (screen === s && $('sheet').hidden && !chat.on) { store.set('tossed', 1); note('Tap somebody\'s picture to throw something at them.'); } }; if (atTable(s) && !store.get('tossed', '')) go.tip = setTimeout(tip, 9000);
   const kv = s === 'play' && kart.active; $('gl').hidden = $('over').hidden = !kv; $('view').hidden = kv || atTable(s) || s === 'gun'; if (s !== 'gun') { gunS.leave(); if (s !== 'lobby') gunS.free(); } else sound.music(null); for (const n of TABLES) if (s !== n) tables[n].close();
   if (s === 'lobby') setTimeout(async () => { try { await deckSheets(); await boneSheets().bbig; await lastSheets().big; } catch { /* the tables try again */ } }, 1500); // the cards are ready before anybody deals
-  if (s === 'title') sound.music('title'); if (atTable(s)) sound.music('cards'); if (s === 'map' || s === 'lobby' || s === 'arena') sound.music('map');
+  lookAround(s); if (s === 'title') { show('b-back', !back && !!trail()); sound.music('title'); } if (atTable(s)) sound.music('cards'); if (s === 'map' || s === 'lobby' || s === 'arena') sound.music('map');
 }
 function note(t) { const n = $('note'); if (!t) { n.classList.remove('on'); return; } n.textContent = t; n.classList.add('on'); clearTimeout(note.t); note.t = setTimeout(() => n.classList.remove('on'), 3200); }
 const busy = (t) => { show('busy', !!t); show('b-stop', false); if (t) $('busy').querySelector('p').textContent = t; };
 
 function onPhase(p, m) {
   if (p === 'welcome') { busy(null); if (!m.re && screen !== 'lobby') go('lobby'); renderLobby(); }
-  else if (p === 'full') { busy(null); leave(); note('That room already has 6 players.'); }
+  else if (p === 'full') { busy(null); leave(); note('That game is full right now.'); }
   else if (p === 'lobby') { if (m.phase === 'lobby' && screen !== 'lobby' && screen !== 'keys') { game.active = kart.active = false; game.ended = kart.ended = null; gunS.leave(); go('lobby'); } if (screen === 'play' && game.active && !kart.active) show('b-bub', game.players.length > 1 && !game.elim); renderLobby(); renderArenas(); }
   else if (p === 'map') { if (m.phase === 'map') { if (screen !== 'map') { kart.active = false; game.ended = kart.ended = null; go('map'); } renderMapBar(); } }
   else if (p === 'play') { kart.active = false; input.kart = false; input.shakeN = 0; input.free = game.sea; closeSheet(); if (game.sea) labels('Fire', 'Dash'); else labels('Run', 'Jump'); labels.p = null; go('play'); show('b-bub', game.players.length > 1 && !game.elim); }
@@ -103,27 +104,28 @@ function labels(b, a) { $('btn-b').firstChild.textContent = b; $('btn-a').firstC
 const loopback = () => { const h = { id: 'me', local: true, onmsg() {}, onclose() {}, send: (m) => onMsg(m), sendFast: (m) => onMsg(m), close() { h.onclose(); } }; return { h, c: { send: (m) => h.onmsg(m), sendFast: (m) => h.onmsg(m), close: () => h.onclose() } }; };
 
 // This phone runs the room from here on: a new one, or one it takes over with everything in it
-function lead(h) { host = h; game.isHost = kart.isHost = gunS.g.isHost = true; const lb = loopback(); link = lb.c; host.connect(lb.h); }
-const greet = (re) => link.send({ k: 'hello', v: VERSION, uid, name: me.name, char: me.char, ...(re ? { re: 1, pid: game.pid, run: gunS.active ? gunS.g.run : kart.active ? kart.run : game.active ? game.run : 0, at: screen } : {}) });
+function lead(h) { host = h; back = null; listing.set(!!code && h.lock.mode !== 'code'); game.isHost = kart.isHost = gunS.g.isHost = true; const lb = loopback(); link = lb.c; host.connect(lb.h); }
+const greet = (re) => link.send({ k: 'hello', v: VERSION, uid, d: dev, name: me.name, char: me.char, ...(re ? { re: 1, pid: game.pid, run: gunS.active ? gunS.g.run : kart.active ? kart.run : game.active ? game.run : 0, at: screen } : {}) });
 async function startHost(alone) {
   sound.unlock(); keepAwake(); solo = alone; $('netstate').textContent = ''; code = null;
   if (!alone) {
     busy('Rolling up a room…'); const c = crew = newCrew();
     try { code = await c.open((s) => { if (s !== 'taken') $('netstate').textContent = s === 'offline' ? 'Reconnecting so more friends can join…' : ''; }); } catch (e) { c.leave(); if (crew === c) crew = null; busy(null); note(navigator.onLine === false ? 'You\'re offline. Connect to the internet to start a room.' : 'Couldn\'t open a room. Check your connection and try again.'); console.warn(e); return; }
   }
-  lead(new Host(code)); greet(); if (alone) { host.addBot(); host.addBot(); } busy(null); go('lobby'); renderLobby(true);
+  const h = new Host(code); h.lock = { ...who }; lead(h); greet(); setTimeout(remember, 0, true); if (alone) { host.addBot(); host.addBot(); } busy(null); go('lobby'); renderLobby(true);
 }
 // Everything the room needs from this phone when the host's phone comes and goes (see crew.js)
 let lostT = 0;
 const newCrew = () => new Crew({
   uid, people: () => host?.people() || [], freeze: () => host.freeze(), mark: () => host?.mark() || '', clock: () => host?.clock || 0, live: () => !!host?.live(),
   join: (l, u) => (u === undefined ? host.connect(l) : host.adopt(u, l)),
-  lead: (text, from, gone) => { const h = Host.thaw(text, gunS.active ? Math.round(gunS.g.t) : kart.active ? kart.t : game.active ? game.t : undefined), was = [...h.slots.values()].find((s) => s.uid === from); lead(h); greet(true); keepAwake(); busy(null); if (gone && was) setTimeout(() => { if (host === h) h.drop(was.pid); }, 0); recast(from, gone); },
-  down: () => { host = null; game.isHost = kart.isHost = gunS.g.isHost = false; },
-  follow: (l, from) => { link = l; l.onmsg = onMsg; clearTimeout(lostT); busy(null); greet(true); recast(from); },
-  lost: () => { clearTimeout(lostT); lostT = setTimeout(() => { if (crew?.back) { busy('Lost the room for a second. Getting you back in…'); stopper('Leave the room'); } }, 700); },
-  looking: (t) => { if (crew?.back && !$('busy').hidden && t === 'offline') { busy('Waiting for the internet…'); stopper('Leave the room'); } },
-  fail: () => { const c = code; leave(); askCode(c); note('Lost the connection. Tap Join to hop back in.'); },
+  lead: (text, by, gone) => { const from = by === '?' ? '' : by, h = Host.thaw(text, gunS.active ? Math.round(gunS.g.t) : kart.active ? kart.t : game.active ? game.t : undefined), was = [...h.slots.values()].find((s) => s.uid === from); lead(h); greet(true); keepAwake(); busy(null); if (gone && was) setTimeout(() => { if (host === h) h.drop(was.pid, false, true); }, 0); recast(from, gone); },
+  down: () => { host = null; listing.set(false); game.isHost = kart.isHost = gunS.g.isHost = false; },
+  follow: (l, by) => { const from = by === '?' ? '' : by; back = null; link = l; l.onmsg = onMsg; clearTimeout(lostT); busy(null); greet(true); recast(from); },
+  lost: () => { clearTimeout(lostT); if (back) return; lostT = setTimeout(() => { if (crew?.back) { busy('Lost the room for a second. Getting you back in…'); stopper('Leave the room'); } }, 700); },
+  looking: (t) => { if (crew?.back && !$('busy').hidden && t === 'offline') { busy('Waiting for the internet…'); stopper(back ? 'Not now' : 'Leave the room'); } },
+  fail: () => { const b = back; leave(!b); note(b ? 'That game is over.' : 'Lost the connection. Tap "Back to your game" to hop back in.'); },
+  ready: async () => { if (back && !back.live && await newer()) await update(); },
   door: (s) => { $('netstate').textContent = s === 'offline' ? 'Reconnecting so more friends can join…' : ''; },
 });
 // Who runs the room changed: buttons that only the host has come and go. If the host only looked away for a moment, nobody needs to hear about it.
@@ -140,36 +142,110 @@ const SEARCH = {
   blocked: () => 'Found the room, but one of your networks is blocking the connection. Try switching your phone between Wi-Fi and cell service. Still trying…',
 };
 let search = null;
-async function startJoin(c) {
-  sound.unlock(); keepAwake(); solo = false; if (search) search.stop(); const s = search = joinRoom(c, (t) => { if (search === s || !search) { busy(SEARCH[t](c)); stopper('Change the code'); } });
-  try { const l = await s.done; if (search !== s) { l.close(); return; } search = null; code = c; game.isHost = kart.isHost = gunS.g.isHost = false; crew = newCrew(); told = ''; link = crew.join(c, l); link.onmsg = onMsg; greet(); sound.play('join'); }
-  catch (e) { if (search !== s) return; search = null; busy(null); console.warn(e); note(e.type === 'missing' || e.type === 'peer-unavailable' ? `No room called ${c}. Check the code with the host.` : e.type === 'offline' ? 'No internet right now. Try again in a moment.' : 'Couldn\'t get through. Switch your phone between Wi-Fi and cell service, then try again.'); if (screen !== 'keys') go('title'); }
+// from: whose game it is, when it was picked from the list
+async function startJoin(c, from = '') {
+  sound.unlock(); keepAwake(); solo = false; if (search) search.stop(); const s = search = joinRoom(c, (t) => { if (search === s || !search) { busy(from && t !== 'offline' && t !== 'blocked' ? `Joining ${from}'s game…` : SEARCH[t](c)); stopper(from ? 'Stop' : 'Change the code'); } }); s.from = from;
+  try { const l = await s.done; if (search !== s) { l.close(); return; } search = null; code = c; game.isHost = kart.isHost = gunS.g.isHost = false; { const t = mine(c); if (t) setUid(t.uid); } crew = newCrew(); told = ''; link = crew.join(c, l); link.onmsg = onMsg; greet(); remember(); sound.play('join'); }
+  catch (e) { if (search !== s) return; search = null; busy(null); console.warn(e); note(e.type === 'missing' || e.type === 'peer-unavailable' ? (from ? `${from}'s game isn't answering. They may have closed it.` : `No room called ${c}. Check the code with the host.`) : e.type === 'offline' ? 'No internet right now. Try again in a moment.' : 'Couldn\'t get through. Switch your phone between Wi-Fi and cell service, then try again.'); if (from) go('rooms'); else if (screen !== 'keys') go('title'); }
 }
-$('b-stop').onclick = () => { const s = search; search = null; if (s) s.stop(); busy(null); if (crew) leave(); askCode(''); };
+$('b-stop').onclick = () => { const s = search, b = back; search = null; if (s) s.stop(); busy(null); if (b) { back = null; if (crew) leave(true); else go('title'); return; } if (crew) leave(); if (s?.from) go('rooms'); else askCode(''); };
 // Lets the host recognise this phone when it comes back, so nobody shows up twice.
 let uid = (() => { const id = Math.random().toString(36).slice(2, 12); try { const old = sessionStorage.getItem('sq-uid'); if (old) return old; sessionStorage.setItem('sq-uid', id); } catch { /* private mode */ } return id; })();
 const setUid = (u) => { if (u === uid) return; uid = u; if (crew) crew.rename(u); try { sessionStorage.setItem('sq-uid', u); } catch { /* private mode */ } }; // back in an old chair: the host tells which
-function leave() { const c = crew; crew = null; if (c) c.leave(); link = host = null; clearTimeout(recast.t); clearTimeout(lostT); told = ''; game.isHost = kart.isHost = gunS.g.isHost = false; game.active = kart.active = false; game.ended = kart.ended = null; gunS.leave(); game.pid = -1; game.players = []; closeSheet(); busy(null); chat.clear(); toss.clear(); if (KR) KR.clear(); go('title'); }
+// keep: this phone still remembers the game, so there's a button on the front page to go back
+function leave(keep) { if (keep !== true) forget(); back = null; listing.set(false); const c = crew; crew = null; if (c) c.leave(); link = host = null; clearTimeout(recast.t); clearTimeout(lostT); told = ''; game.isHost = kart.isHost = gunS.g.isHost = false; game.active = kart.active = false; game.ended = kart.ended = null; gunS.leave(); game.pid = -1; game.players = []; closeSheet(); busy(null); chat.clear(); toss.clear(); if (KR) KR.clear(); go('title'); }
 let hidTime = 0;
 async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* not allowed right now */ } }
 // Looking away: if this phone runs the room, another one takes over right now. Coming back: catch up, and the room comes back too.
-document.addEventListener('visibilitychange', () => { if (document.hidden) { hidTime = performance.now(); crew?.hide(); return; } if (link) keepAwake(); sound.unlock(); last = 0; const away = performance.now() - hidTime; crew?.show(away); if (host && code && away > 1500 && screen === 'lobby' && game.players.filter((p) => !p.bot).length < 2) note('Your room is open. Stay on this screen while friends join.'); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { hidTime = performance.now(); crew?.hide(); remember(true); return; } listing.refresh(); finder.refresh(); if (link) keepAwake(); remember(); sound.unlock(); last = 0; const away = performance.now() - hidTime; crew?.show(away); if (host && code && away > 1500 && screen === 'lobby' && game.players.filter((p) => !p.bot).length < 2) note('Your room is open. Stay on this screen while friends join.'); });
 addEventListener('online', () => crew?.show(0));
 // A hidden page stops drawing, so keep the line open from a timer while someone is off sending the link or answering a text. In a game that's
 // for 10 seconds: after that they count as gone and a computer plays for them, until they are back.
 let hidAt = 0; setInterval(() => { if (!document.hidden) { hidAt = 0; return; } if (!link || host) return; hidAt ||= performance.now(); if ((screen !== 'play' && screen !== 'gun' && !atTable(screen)) || performance.now() - hidAt < 10000) link.send({ k: 'hi' }); }, 1500);
-addEventListener('pagehide', () => { if (host) crew?.hide(); else if (crew) crew.quit(); });
+addEventListener('pagehide', () => { if (host) crew?.hide(); remember(true, true); if (!host && crew) crew.quit(); });
 function fullscreen() { if (!touch || matchMedia('(display-mode: standalone)').matches || navigator.standalone) return; const d = document.documentElement; try { d.requestFullscreen?.({ navigationUI: 'hide' }).then(() => screen_lock()).catch(() => {}); } catch { /* iPhone Safari has no page fullscreen */ } }
 const screen_lock = () => window.screen.orientation?.lock?.('landscape').catch(() => {});
 
+// ---------------------------------------------------------------- coming back
+// A phone that looks away for a while may close the game completely to save memory. So it writes down which room it is in and, when it runs the
+// room or keeps a spare copy, the game itself. Opening it again goes straight back in: into the room if somebody is there, or on with the copy.
+const TEST = new URLSearchParams(location.search), KEEPS = !LOCAL || TEST.has('resume'), nap = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+let back = null; // on the way back in
+const trail = () => { if (!KEEPS) return null; try { const t = JSON.parse(store.get('room', '') || 'null'); return t && Date.now() - t.at < 12 * 3600000 && typeof t.uid === 'string' ? t : null; } catch { return null; } };
+// Open in another window right now? Then that one is playing, and this one is somebody else.
+const mine = (c) => { const t = trail(); return t && t.code === c && Date.now() - t.on > 4000 ? t : null; };
+const forget = () => { if (!KEEPS) return; store.set('room', ''); store.set('game', ''); };
+let bigAt = 0;
+function remember(big, closing) {
+  if (!KEEPS || !link || back || (code && !crew)) return; const now = Date.now(), live = game.active || kart.active || gunS.active; if (big !== true && now - bigAt > (live ? 30000 : 8000)) big = true;
+  store.set('room', JSON.stringify({ v: VERSION, at: now, on: closing || document.hidden ? 0 : now, uid, code: code || '', live, net: code ? crew.trail : null })); if (big !== true) return; bigAt = now; const text = code ? crew.copy : host?.freeze() || ''; if (text) store.set('game', text);
+}
+setInterval(remember, 1500);
+// Is there a newer version of the game out there? Then get it, and the page starts again with it.
+async function newer() { if (fresh) return true; try { const r = await navigator.serviceWorker?.getRegistration(); if (!r) return false; await Promise.race([r.update(), nap(4000)]); return fresh || !!(r.installing || r.waiting); } catch { return false; } }
+async function update() { busy('Getting the newest version…'); for (let i = 0; i < 60 && !fresh; i++) await nap(500); if (!fresh) return; location.reload(); await nap(20000); }
+// The host has another version. If ours is the old one, get the new one and come right back.
+async function outdated() { remember(); const t = trail(), c = crew; crew = null; c?.leave(); link = null; busy('Checking your version…'); if (t && await newer()) await update(); leave(); note('The host has an older version of the game. Ask them to leave the room, close the game and open it again.'); }
+async function comeBack() {
+  const t = trail(); if (!t) return; let text = store.get('game', ''); back = t; for (const e of ['click', 'touchend']) addEventListener(e, () => { sound.unlock(); if (link) fullscreen(); }, { once: true, capture: true }); // nobody has touched the screen yet, and phones only allow sound after a touch
+  busy('Getting you back into your game…'); stopper('Not now'); setUid(t.uid); const alone = !t.code || !t.net?.ids.some(([u]) => u !== t.net.me);
+  if (alone && !t.live && await newer()) await update(); if (back !== t) return;
+  // Made by another version: cards carry on, but a game that was running is not worth the risk
+  try { if (text) { const h = Host.thaw(text); if (t.v !== VERSION && (h.km || h.world)) { h.openLobby(); text = h.freeze(); } } } catch (e) { console.warn(e); text = ''; }
+  told = ''; game.isHost = kart.isHost = gunS.g.isHost = false; if (!text && alone) { back = null; forget(); busy(null); go('title'); return; }
+  if (!t.code) { solo = true; code = null; lead(Host.thaw(text)); greet(); busy(null); keepAwake(); return; } solo = false; code = t.code; crew = newCrew(); keepAwake(); crew.resume(t.net, text);
+}
+$('b-back').onclick = () => { sound.unlock(); sound.play('tap'); fullscreen(); comeBack(); };
+// Opened on two screens at once, a phone would fight itself for its seat. This tells the host it's the same one.
+const dev = store.get('dev', '') || (() => { const d = Math.random().toString(36).slice(2, 12); store.set('dev', d); return d; })();
+
+// ---------------------------------------------------------------- open games
+const LOCKS = { open: [() => 'Anyone can join', 'Anyone', 'They see your game in the list and tap it. That\'s all.'], pass: [(p) => `Passcode ${p}`, 'Passcode', 'They see your game in the list and type your 4 numbers.'], code: [() => 'Code only', 'Code only', 'Your game isn\'t in the list. They need your link or the room code.'] };
+const who = { mode: LOCKS[store.get('lock', 'open')] ? store.get('lock', 'open') : 'open', pass: /^\d{4}$/.test(store.get('pass', '')) ? store.get('pass', '') : String(1000 + Math.floor(Math.random() * 9000)) };
+const listing = new Listing({ code: () => code, pass: () => host?.lock.pass || '', info: () => { if (!host) return {}; const S = [...host.slots.values()], s = S.find((q) => q.uid && q.uid === crew?.owner) || S.find((q) => q.link?.local) || {}, C = host.crowd, lock = host.lock.mode !== 'open'; return { v: VERSION, r: host.rid, t: crew?.term || 0, h: s.name || 'Somebody', c: s.char || 0, g: host.playing, n: C.n, b: C.b, f: C.f ? 1 : 0, l: lock ? 1 : 0, ...(lock ? {} : { code }) }; } });
+const finder = new Finder(() => renderRooms());
+function lookAround(s) { if (s === 'rooms') { finder.start(5000); renderRooms(); } else if (s === 'title') finder.start(20000); else if (s !== 'keys') finder.stop(); }
+const rows = new Map();
+function renderRooms() {
+  const l = finder.list, n = $('n-open'); n.hidden = !l.length; n.textContent = `${l.length} open`; if (screen !== 'rooms') return; const box = $('rm-list'), ids = new Set(l.map((r) => r.id)); for (const [id, e] of rows) if (!ids.has(id)) { e.remove(); rows.delete(id); }
+  for (const r of l) {
+    let e = rows.get(r.id); if (!e) { e = el('button', '', 'rm'); e.append(document.createElement('canvas'), el('span'), el('em')); e.onclick = () => pickRoom(e.r); rows.set(r.id, e); } const g = shelf.find((q) => q[0] === r.game), key = r.game + r.char; e.r = r;
+    if (e.pic !== key) { e.pic = key; const cv = e.firstChild, [c1, c2] = g ? g[3] : ['#7a4bd0', '#2c1470']; e.style.setProperty('--c1', c1); e.style.setProperty('--c2', c2); if (g) { cv.width = 118 * 2; cv.height = 74 * 2; const c = cv.getContext('2d'); c.scale(2, 2); bcache.time = 40; g[4](c, bcache); } else bust(cv, clamp(r.char, 0, CHARS.length - 1)); }
+    const [, t, pill] = e.children, old = r.v !== VERSION; t.textContent = ''; t.append(el('b', `${r.name}'s game`), el('small', `${g ? g[1] : 'In the lobby'} · ${r.n} of ${MAX_PLAYERS} in`)); pill.textContent = old ? 'Update' : r.full ? 'Full' : r.lock ? 'Passcode' : 'Join'; pill.className = r.full ? 'no' : r.lock ? 'lk' : ''; e.setAttribute('aria-label', `${r.name}'s game, ${g ? g[1] : 'in the lobby'}, ${r.n} in, ${pill.textContent}`); box.append(e);
+  }
+  box.hidden = !l.length; const none = $('rm-none'), wait = finder.state === 'looking'; none.hidden = !!l.length; none.classList.toggle('wait', wait); none.querySelector('p').textContent = wait ? 'Looking for open games…' : finder.state === 'offline' ? 'No internet right now. Still trying…' : 'Nobody has an open game right now.'; show('b-rmhost', finder.state === 'ok');
+}
+function pickRoom(r) {
+  sound.unlock(); sound.play('tap'); const go2 = (c) => (me.named ? getIn(c, r.name) : askName({ title: 'Your name', sub: 'Type your own name and you\'re in.', ok: 'Join', room: c, done: () => getIn(c, r.name), back: () => go('rooms') }));
+  if (r.v !== VERSION) { busy('Checking your version…'); newer().then(async (y) => { if (y) await update(); busy(null); note('That game runs on another version. Ask them to leave the room, close the game and open it again.'); }); return; }
+  if (!r.lock) { go2(r.code); return; }
+  ask({ title: 'Passcode', sub: `The 4 numbers for ${r.name}'s game`, max: 4, isCode: true, digits: true, ok: 'Join', back: () => go('rooms'), done: async (v) => { const k = kp; busy('Checking…'); const a = await finder.knock(finder.list.find((q) => q.id === r.id) || r, v); if (kp !== k || screen !== 'keys') return; busy(null); if (a.a === 'in') go2(a.code); else wrong(a.a === 'no' ? 'That\'s not it. Try again.' : a.a === 'wait' ? 'Too many tries. Wait a minute, then try again.' : 'Their phone isn\'t answering. Try again in a moment.'); } });
+}
+$('b-roomsback').onclick = () => { sound.play('tap'); go('title'); }; $('b-code').onclick = () => { sound.play('tap'); askCode('', 'rooms'); }; $('b-rmhost').onclick = () => $('b-host').onclick();
+// Who can come in: the host picks, and the phone remembers it for next time
+function lockSheet() {
+  if (!host) return; let mode = host.lock.mode; const n = el('input', '', 'num'); n.type = 'text'; n.inputMode = 'numeric'; n.autocomplete = 'off'; n.maxLength = 4; n.enterKeyHint = 'done'; n.value = host.lock.pass || who.pass; n.setAttribute('aria-label', 'Passcode, 4 numbers'); let good = n.value;
+  sheet((b) => {
+    b.append(el('h2', 'Who can join?')); const row = el('div', '', 'pick3'), pr = el('div', '', 'passrow'), cards = Object.entries(LOCKS).map(([k, [, t, d]]) => { const c = el('button', '', 'opt'); c.dataset.m = k; c.append(el('b', t), el('span', d)); c.onclick = () => { sound.play('tap'); mode = k; save(); }; row.append(c); return [c, k]; });
+    const save = () => { Object.assign(who, { mode, pass: good }); store.set('lock', mode); store.set('pass', good); if (host) { host.lock = { ...who }; listing.set(!!code && mode !== 'code'); } for (const [c, k] of cards) { c.classList.toggle('on', k === mode); c.setAttribute('aria-pressed', k === mode); } pr.classList.toggle('off', mode !== 'pass'); if (screen === 'lobby') renderLobby(); };
+    n.onfocus = () => { n.value = ''; }; n.oninput = () => { n.value = n.value.replace(/\D/g, '').slice(0, 4); if (n.value.length === 4) { good = n.value; mode = 'pass'; save(); n.blur(); } }; n.onblur = () => { n.value = good; }; n.onkeydown = (e) => { if (e.key === 'Enter') n.blur(); }; n.onclick = () => { if (mode !== 'pass') { mode = 'pass'; save(); } };
+    pr.append(el('span', 'Passcode'), n, el('small', 'Tap it to change it.')); const bar = el('div', '', 'gobar'); bar.append(el('p', 'Your link and the room code always work, without a passcode.', 'say'), btn('Done', '', closeSheet)); b.append(row, pr, bar); save();
+  });
+}
+// Came in while a game is on? If a computer player sits there, take over its chair.
+const chair = () => { const m = ['spades', 'gammon', 'bones', 'last', 'faker'].includes(screen) && link ? tables[screen].m : null; return m && m.i < 0 && !m.rec && m.s.find((s) => s.b && !s.g) || null; };
+setInterval(() => { const s = $('sheet').hidden && !school.on && !chat.on ? chair() : null; show('b-seat', !!s); if (s) { $('b-seat').dataset.g = screen; const t = `Take ${s.n}'s seat and play`; if ($('b-seat').textContent !== t) $('b-seat').textContent = t; } }, 300);
+$('b-seat').onclick = () => { sound.unlock(); sound.play('item'); show('b-seat', false); io.send({ k: 'seat' }); };
+
 // ---------------------------------------------------------------- typing (the phone's own keyboard)
 let kp = null; const kin = $('k-in');
-const tidy = (v) => (kp.code ? [...v.toUpperCase()].filter((c) => CODE_LETTERS.includes(c)).join('') : v.replace(/[^\p{L}\p{N} .'-]/gu, '').replace(/^\s+/, '')).slice(0, kp.max);
-function ask({ title, sub, max, isCode = false, value = '', ok, done, back, check = null, alt = null }) {
-  kp = { max, code: isCode, done, back, check }; $('k-sub').classList.remove('err'); show('k-cells', isCode); show('k-tag', !isCode); show('k-alt', !!alt); $('k-alt').onclick = () => { sound.play('tap'); alt(); }; $('k-title').textContent = title; $('k-sub').textContent = sub; $('k-ok').textContent = ok; kin.className = isCode ? 'code' : ''; kin.autocapitalize = isCode ? 'characters' : 'words'; kin.placeholder = isCode ? '' : 'Type your name'; kin.value = value; typed(); go('keys'); kin.focus();
+const tidy = (v) => (kp.digits ? v.replace(/\D/g, '') : kp.code ? [...v.toUpperCase()].filter((c) => CODE_LETTERS.includes(c)).join('') : v.replace(/[^\p{L}\p{N} .'-]/gu, '').replace(/^\s+/, '')).slice(0, kp.max);
+function ask({ title, sub, max, isCode = false, digits = false, value = '', ok, done, back, check = null, alt = null }) {
+  kin.inputMode = digits ? 'numeric' : 'text'; kp = { max, code: isCode, digits, done, back, check }; $('k-sub').classList.remove('err'); show('k-cells', isCode); show('k-tag', !isCode); show('k-alt', !!alt); $('k-alt').onclick = () => { sound.play('tap'); alt(); }; $('k-title').textContent = title; $('k-sub').textContent = sub; $('k-ok').textContent = ok; kin.className = isCode ? 'code' : ''; kin.autocapitalize = isCode ? 'characters' : 'words'; kin.placeholder = isCode ? '' : 'Type your name'; kin.value = value; typed(); go('keys'); kin.focus();
 }
 function typed() { const v = tidy(kin.value); $('k-ok').disabled = kp.code ? v.length < kp.max : !v.trim(); if (kp.code) [...$('k-cells').children].forEach((e, i) => { e.textContent = v[i] || ''; e.classList.toggle('at', i === Math.min(v.length, kp.max - 1)); }); return v; }
-function submitKeys() { const k = kp, v = typed().trim(); if (!k || $('k-ok').disabled) return; const no = k.check?.(v); if (no) { const s = $('k-sub'); s.textContent = no; s.classList.add('err'); sound.play('bump'); kin.value = ''; typed(); kin.classList.remove('shk'); void kin.offsetWidth; kin.classList.add('shk'); kin.focus(); return; } k.done(v); if (kp === k) kin.blur(); } // going on to the next box keeps the keyboard up
+function submitKeys() { const k = kp, v = typed().trim(); if (!k || $('k-ok').disabled) return; const no = k.check?.(v); if (no) { wrong(no); return; } k.done(v); if (kp === k && !k.digits) kin.blur(); } // going on to the next box keeps the keyboard up
+function wrong(no) { const s = $('k-sub'); s.textContent = no; s.classList.add('err'); sound.play('bump'); kin.value = ''; typed(); kin.classList.remove('shk'); void kin.offsetWidth; kin.classList.add('shk'); kin.focus(); }
 // Letters are put in by hand rather than by the browser, so an iPhone has nothing to offer "Undo Typing" for when you shake it later.
 kin.addEventListener('beforeinput', (e) => {
   if (!kp || !e.cancelable || e.isComposing || e.inputType === 'insertLineBreak') return; let a = kin.selectionStart, z = kin.selectionEnd, add = ''; const v = kin.value;
@@ -182,8 +258,8 @@ function changed(added) { sound.play('tap'); const v = typed(), k = kp; if (adde
 kin.addEventListener('blur', () => { scrollTo(0, 0); });
 $('k-form').onsubmit = (e) => { e.preventDefault(); sound.unlock(); submitKeys(); }; $('k-cancel').onclick = () => { kin.blur(); if (kp) kp.back(); };
 // Joining: the room code first, because that's what people have in their hand when they tap Join. Then their own name, if we don't know it yet.
-const getIn = (c) => { fullscreen(); startJoin(c); };
-const askCode = (v = '') => ask({ title: me.named ? 'Room code' : 'Step 1: Room code', sub: 'The 4 letters on your friend\'s phone', max: CODE_LEN, isCode: true, value: v, ok: me.named ? 'Join' : 'Next', done: (c) => (me.named ? getIn(c) : joinName(c, 'Step 2: Your name', () => askCode(c))), back: () => go('title') });
+const getIn = (c, from) => { fullscreen(); startJoin(c, from); };
+const askCode = (v = '', from = 'title') => ask({ title: me.named ? 'Room code' : 'Step 1: Room code', sub: 'The 4 letters on your friend\'s phone', max: CODE_LEN, isCode: true, value: v, ok: me.named ? 'Join' : 'Next', done: (c) => (me.named ? getIn(c) : joinName(c, 'Step 2: Your name', () => askCode(c, from))), back: () => go(from) });
 const joinName = (c, title, back) => askName({ title, sub: `Room ${c} is set. Now type your own name.`, ok: 'Join', room: c, done: () => getIn(c), back });
 
 // ---------------------------------------------------------------- lobby
@@ -197,7 +273,7 @@ function renderLobby(fresh) {
   if (code && (fresh || $('qr').dataset.c !== code)) { $('qr').dataset.c = code; const q = window.qrcode(0, 'M'); q.addData(inviteUrl()); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); }
   const box = $('chars'); if (!builtChars) { builtChars = true; for (const C of CHARS) { const b = document.createElement('button'); b.className = 'ch'; b.style.setProperty('--c1', C.color); b.style.setProperty('--c2', C.dark); const cv = document.createElement('canvas'), n = document.createElement('b'), e = document.createElement('em'); n.textContent = C.name; b.append(cv, e, n); bust(cv, C.id); b.onclick = () => { sound.unlock(); sound.play('tap'); io.send({ k: 'char', char: C.id }); me.char = C.id; store.set('char', C.id); }; box.append(b); } }
   [...box.children].forEach((b, i) => { const p = game.players.find((q) => q.char === i), e = b.querySelector('em'); b.classList.toggle('me', !!p && p.pid === game.pid); b.classList.toggle('taken', !!p); if (p) b.dataset.who = p.pid; else delete b.dataset.who; if (p && !p.bot && p.pid !== game.pid) b.dataset.hit = p.pid; else delete b.dataset.hit; e.hidden = !p; if (p) e.textContent = p.bot ? 'Computer' : p.name; });
-  $('b-name').textContent = 'Name: ' + me.name; $('n-bots').textContent = bots; for (const id of ['buddies', 'b-games']) show(id, !!host); show('l-wait', !host); show('b-learn', !host); $('perk').textContent = CHARS[game.info(game.pid).char]?.perk || ''; $('count').textContent = `${game.players.length} of ${MAX_PLAYERS} in`; $('b-less').disabled = !bots; $('b-more').disabled = game.players.length >= MAX_PLAYERS;
+  $('b-name').textContent = 'Name: ' + me.name; $('n-bots').textContent = bots; for (const id of ['buddies', 'b-games']) show(id, !!host); show('b-lock', !!host && !!code); if (host) $('b-lock').textContent = LOCKS[host.lock.mode][0](host.lock.pass); show('l-wait', !host); show('b-learn', !host); $('perk').textContent = CHARS[game.info(game.pid).char]?.perk || ''; $('count').textContent = `${game.players.length} of ${MAX_PLAYERS} in`; $('b-less').disabled = !bots; $('b-more').disabled = game.players.length >= MAX_PLAYERS;
 }
 const inviteUrl = () => { const u = new URL(location.href); const n = new URL(u.origin + u.pathname); n.searchParams.set('room', code); return n.href; };
 $('b-share').onclick = async () => { const url = inviteUrl(); try { if (navigator.share) await navigator.share({ title: 'Stogie Squad', text: `Join my Stogie Squad room: ${code}`, url }); else { await navigator.clipboard.writeText(url); note('Link copied. Paste it to your friends.'); } } catch (e) { if (e.name !== 'AbortError') note(url); } };
@@ -207,7 +283,7 @@ const askName = ({ title = 'Your name', sub = 'Type your own name, so your frien
 const named = (next) => (me.named ? next() : askName({ ok: 'Next', done: next, back: () => go('title'), alt: () => askCode() }));
 $('b-name').onclick = () => askName({ ok: 'Save', done: () => { io.send({ k: 'name', name: me.name }); go('lobby'); renderLobby(); }, back: () => go('lobby') });
 $('b-more').onclick = () => { sound.play('tap'); host?.addBot(); }; $('b-less').onclick = () => { sound.play('tap'); host?.removeBot(); };
-$('b-leave').onclick = () => { sound.play('tap'); leave(); };
+$('b-leave').onclick = () => { sound.play('tap'); leave(); }; $('b-lock').onclick = () => { sound.play('tap'); lockSheet(); };
 // Every game on one shelf
 const shelf = [
   ['m-gun', 'Gun Game', 'Every kill gives you a new gun', ['#7d8b94', '#1d2429'], gunShelf, () => pickGun()],
@@ -342,12 +418,12 @@ function howTo(only) {
 const soundRows = (b) => { const r = el('div', '', 'row'), lab = (n, v) => `${n}: ${v ? 'on' : 'off'}`; r.append(btn(lab('Sound effects', sound.on), 'ghost', (x) => { sound.setSfx(!sound.on); x.textContent = lab('Sound effects', sound.on); }), btn(lab('Music', sound.musicOn), 'ghost', (x) => { sound.setMusic(!sound.musicOn); x.textContent = lab('Music', sound.musicOn); }), btn(lab('See thrown stuff', store.get('toss', '1') !== '0'), 'ghost', (x) => { const v = store.get('toss', '1') === '0'; store.set('toss', v ? 1 : 0); toss.clear(); x.textContent = lab('See thrown stuff', v); })); b.append(r); };
 $('b-snd').onclick = () => { sound.unlock(); sound.play('tap'); sheet((b) => { b.append(el('h2', 'Sound')); soundRows(b); }); };
 $('b-pause').onclick = () => { sound.play('tap'); menu(); };
-function menu() { if (screen === 'gun') { gunMenu(); return; } const pus = screen === 'pusoy', gam = screen === 'gammon', cd = atTable(screen), nt = cd && screen !== 'cards'; sheet((b) => { b.append(el('h2', 'Menu')); const r = el('div', '', 'row'); r.append(btn('Keep playing', '', closeSheet), btn('How to play', 'ghost', () => howTo(nt ? screen : cd))); if (gam && gammon.quits) r.append(btn('Give up this game', 'ghost', () => { closeSheet(); gammon.askQuit(); })); if (host && pus) r.append(btn('Buy in', 'ghost', () => pusoy.bank())); if (host) r.append(btn(nt ? 'End the night' : cd ? 'End this game' : kart.active ? 'Pick another arena' : 'Back to the map', 'ghost', () => { closeSheet(); if (nt) tables[screen].stopNight(); else if (cd) host.openLobby(); else if (kart.active) host.openArenas(); else host.quit(); })); r.append(btn('Leave the room', 'ghost', leave)); b.append(r); if (pus || screen === 'spades') { const m = tables[screen].m, now = () => (pus ? m.sk : m.o.skill); if (m?.s.some((s) => s.b && !s.g)) { if (host) { let v = now(); b.append(levelRow(el, () => v, (q) => { io.sfx('tap'); v = q; level(screen).keep(q); host?.cm?.skill?.(q); })); } else b.append(el('p', `The computers are on ${GRADES[now()]}.`)); } } if (kart.active && input.motionOk) { const t = el('div', '', 'row'), lab = () => `Tilt to steer: ${input.tiltOn ? 'on' : 'off'}`; t.append(btn(lab(), 'ghost', (x) => { input.tiltOn = !input.tiltOn; store.set('tilt', input.tiltOn ? 1 : 0); x.textContent = lab(); })); b.append(t); } soundRows(b); if (!solo) b.append(el('p', cd ? 'The others wait for you on your turn.' : 'The game keeps going for everyone else while this is open.')); }); }
+function menu() { if (screen === 'gun') { gunMenu(); return; } const pus = screen === 'pusoy', gam = screen === 'gammon', cd = atTable(screen), nt = cd && screen !== 'cards'; sheet((b) => { b.append(el('h2', 'Menu')); const r = el('div', '', 'row'); r.append(btn('Keep playing', '', closeSheet), btn('How to play', 'ghost', () => howTo(nt ? screen : cd))); if (gam && gammon.quits) r.append(btn('Give up this game', 'ghost', () => { closeSheet(); gammon.askQuit(); })); if (host && pus) r.append(btn('Buy in', 'ghost', () => pusoy.bank())); if (host) r.append(btn(nt ? 'End the night' : cd ? 'End this game' : kart.active ? 'Pick another arena' : 'Back to the map', 'ghost', () => { closeSheet(); if (nt) tables[screen].stopNight(); else if (cd) host.openLobby(); else if (kart.active) host.openArenas(); else host.quit(); })); if (host && code) r.append(btn('Who can join', 'ghost', lockSheet)); r.append(btn('Leave the room', 'ghost', leave)); b.append(r); if (pus || screen === 'spades') { const m = tables[screen].m, now = () => (pus ? m.sk : m.o.skill); if (m?.s.some((s) => s.b && !s.g)) { if (host) { let v = now(); b.append(levelRow(el, () => v, (q) => { io.sfx('tap'); v = q; level(screen).keep(q); host?.cm?.skill?.(q); })); } else b.append(el('p', `The computers are on ${GRADES[now()]}.`)); } } if (kart.active && input.motionOk) { const t = el('div', '', 'row'), lab = () => `Tilt to steer: ${input.tiltOn ? 'on' : 'off'}`; t.append(btn(lab(), 'ghost', (x) => { input.tiltOn = !input.tiltOn; store.set('tilt', input.tiltOn ? 1 : 0); x.textContent = lab(); })); b.append(t); } soundRows(b); if (!solo) b.append(el('p', cd ? 'The others wait for you on your turn.' : 'The game keeps going for everyone else while this is open.')); }); }
 // The Gun Game's menu: how it shoots, how fast you turn, and the way out
 function gunControls() { sheet((b) => gunS.controls(b, gunS.ended ? null : () => { closeSheet(); gunS.lay.start(); })); }
-function gunMenu() { document.exitPointerLock?.(); sheet((b) => { b.append(el('h2', 'Menu')); const r = el('div', '', 'row'); r.append(btn('Keep playing', '', closeSheet), btn('Controls', 'ghost', gunControls), btn('How to play', 'ghost', () => howTo(gunS.inf ? 'inf' : 'gun'))); if (host) r.append(btn(gunS.ended ? 'Lobby' : 'End this game', 'ghost', () => { closeSheet(); host.openLobby(); })); r.append(btn('Leave the room', 'ghost', leave)); b.append(r); soundRows(b); if (!solo) b.append(el('p', 'The game keeps going for everyone else while this is open.')); }); }
+function gunMenu() { document.exitPointerLock?.(); sheet((b) => { b.append(el('h2', 'Menu')); const r = el('div', '', 'row'); r.append(btn('Keep playing', '', closeSheet), btn('Controls', 'ghost', gunControls), btn('How to play', 'ghost', () => howTo(gunS.inf ? 'inf' : 'gun'))); if (host) r.append(btn(gunS.ended ? 'Lobby' : 'End this game', 'ghost', () => { closeSheet(); host.openLobby(); })); if (host && code) r.append(btn('Who can join', 'ghost', lockSheet)); r.append(btn('Leave the room', 'ghost', leave)); b.append(r); soundRows(b); if (!solo) b.append(el('p', 'The game keeps going for everyone else while this is open.')); }); }
 $('b-bub').addEventListener('pointerdown', (e) => { e.preventDefault(); input.bubbleTap = true; });
-$('b-host').onclick = () => { sound.unlock(); fullscreen(); named(() => startHost(false)); }; $('b-solo').onclick = () => { sound.unlock(); fullscreen(); named(() => startHost(true)); }; $('b-join').onclick = () => { sound.unlock(); sound.play('tap'); askCode(); };
+$('b-host').onclick = () => { sound.unlock(); fullscreen(); named(() => startHost(false)); }; $('b-solo').onclick = () => { sound.unlock(); fullscreen(); named(() => startHost(true)); }; $('b-join').onclick = () => { sound.unlock(); sound.play('tap'); go('rooms'); };
 input.tiltOn = store.get('tilt', '0') === '1';
 
 // ---------------------------------------------------------------- frame loop
@@ -381,13 +457,14 @@ function draw() {
 const resize = () => { R.resize(); if (KR) KR.resize(); }; addEventListener('resize', resize); addEventListener('orientationchange', () => setTimeout(resize, 250)); document.addEventListener('gesturestart', (e) => e.preventDefault()); document.addEventListener('contextmenu', (e) => e.preventDefault()); document.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
 // Stops the page from sliding around. A finger that wobbles on a button is left alone: cancelling it made iPhones drop the tap.
 let t0 = null; document.addEventListener('touchstart', (e) => { const t = e.touches[0]; t0 = e.touches.length === 1 && e.target.closest('button, input, label') ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
-document.addEventListener('touchmove', (e) => { if (e.target.closest('#sh-body, .end, .lobby, #s-arena, #c-score, #p-over, #ch-list, #ln-coach p, #ln-big')) return; const t = e.touches[0]; if (t0 && Math.hypot(t.clientX - t0.x, t.clientY - t0.y) < 28) return; if (e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.target.closest('#sh-body, #rm-list, .end, .lobby, #s-arena, #c-score, #p-over, #ch-list, #ln-coach p, #ln-big')) return; const t = e.touches[0]; if (t0 && Math.hypot(t.clientX - t0.x, t.clientY - t0.y) < 28) return; if (e.cancelable) e.preventDefault(); }, { passive: false });
 input.motion();
 document.fonts?.ready.then(() => { R.chunks = null; });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || new URLSearchParams(location.search).has('sw'))) {
-  const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; fresh = true; if (screen === 'title' && !school.on) location.reload(); }); navigator.serviceWorker.register('sw.js').catch(() => {});
+  const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; fresh = true; if (screen === 'title' && !school.on && !back && !search) location.reload(); }); navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 requestAnimationFrame(frame); go('title'); try { sessionStorage.removeItem('retry'); } catch { /* private mode */ }
-const invited = (new URLSearchParams(location.search).get('room') || '').toUpperCase(); if (invited.length === CODE_LEN && [...invited].every((c) => CODE_LETTERS.includes(c))) { history.replaceState(null, '', location.pathname + (new URLSearchParams(location.search).get('net') || new URLSearchParams(location.search).get('ph') ? location.search.replace(/room=[^&]*&?/, '') : '')); if (me.named) askCode(invited); else joinName(invited, 'Your name', () => go('title')); }
+const invited = (new URLSearchParams(location.search).get('room') || '').toUpperCase(); if (invited.length === CODE_LEN && [...invited].every((c) => CODE_LETTERS.includes(c))) { history.replaceState(null, '', location.pathname + (new URLSearchParams(location.search).get('net') || new URLSearchParams(location.search).get('ph') ? location.search.replace(/room=[^&]*&?/, '') : '')); if (mine(invited)) comeBack(); else if (me.named) askCode(invited); else joinName(invited, 'Your name', () => go('title')); }
 if (new URLSearchParams(location.search).get('learn') === 'spades') { history.replaceState(null, '', location.pathname + location.search.replace(/learn=spades&?/, '').replace(/[?&]$/, '')); school.open(); }
-window.__sq = { school, get host() { return host; }, get crew() { return crew; }, get uid() { return uid; }, game, kart, cards, pusoy, spades, gammon, bones, last: last1, faker, gun: gunS, chat, toss, input, get KR() { return KR; }, R, get screen() { return screen; } };
+if (!back && !invited && !school.on) { const t = trail(); if (t && Date.now() - t.at < 15 * 60000 && Date.now() - t.on > 4000) comeBack(); }
+window.__sq = { school, finder, listing, get back() { return back; }, get host() { return host; }, get crew() { return crew; }, get uid() { return uid; }, game, kart, cards, pusoy, spades, gammon, bones, last: last1, faker, gun: gunS, chat, toss, input, get KR() { return KR; }, R, get screen() { return screen; } };

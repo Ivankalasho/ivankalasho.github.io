@@ -1,6 +1,7 @@
 // What Bones and Last Card have in common on the host phone: everybody in the room plays, people come and go, and the night's money and scores.
 // The game itself (setup, deal, moves, view) is in BonesMatch and LastMatch. L is the letter their messages start with.
 import { squareUp } from './poker.js';
+import { takeChair } from './seats.js';
 
 export const whole = (v, a, b, d) => (Number.isInteger(v) && v >= a && v <= b ? v : d);
 
@@ -35,6 +36,7 @@ export class PartyMatch {
   // ------------------------------------------------------------ people and messages
   client(slot, m) { if (m.k !== this.L + 'a' || m.run !== this.run) return; const i = this.at(slot.pid); if (i < 0) return; const no = this.act(i, m); if (no) slot.link.send({ k: this.L + 'x', run: this.run, why: no }); }
   enter(slot) { const i = this.seats.findIndex((s) => s.gone && s.uid && s.uid === slot.uid); if (i >= 0) { const s = this.seats[i]; Object.assign(s, { gone: false, pid: slot.pid, name: slot.name, char: slot.char }); Object.assign(this.folk[s.f], { name: slot.name, char: slot.char }); this.sendLog(slot); this.push(); } else { this.sendLog(slot); slot.link.send(this.view(this.at(slot.pid))); } }
+  sitIn(slot) { return takeChair(this, slot); }
   drop(pid) { const i = this.at(pid); if (i < 0) return; const s = this.seats[i]; s.gone = true; s.pid = -1 - i; s.away = this.clock; this.push(); }
   // The part of what a phone is told that is the same in both games. Only your own hand is ever sent to you, until the hand is over.
   view(i) { return { k: this.L + 's', run: this.run, v: this.v, g: this.game, n: this.hand, i, ph: this.phase, turn: this.phase === 'hand' || this.phase === 'over' ? -1 : this.turn, o: { ...this.o, teams: this.pairs }, s: this.seats.map((s) => ({ p: s.pid, n: s.name, c: s.char, b: s.bot, g: s.gone, f: s.f, k: s.hand.length })), t: this.sides.map((s) => s.score), h: this.seats[i]?.hand || [], ev: this.ev, folk: this.folk.map((f) => [f.name, f.char, f.net, f.won]), ...(this.rec ? { rec: this.rec } : {}) }; }
