@@ -204,7 +204,7 @@ const LOCKS = { open: [() => 'Anyone can join', 'Anyone', 'They see your game in
 const who = { mode: LOCKS[store.get('lock', 'open')] ? store.get('lock', 'open') : 'open', pass: /^\d{4}$/.test(store.get('pass', '')) ? store.get('pass', '') : String(1000 + Math.floor(Math.random() * 9000)) };
 const listing = new Listing({ code: () => code, pass: () => host?.lock.pass || '', info: () => { if (!host) return {}; const S = [...host.slots.values()], s = S.find((q) => q.uid && q.uid === crew?.owner) || S.find((q) => q.link?.local) || {}, C = host.crowd, lock = host.lock.mode !== 'open'; return { v: VERSION, r: host.rid, t: crew?.term || 0, h: s.name || 'Somebody', c: s.char || 0, g: host.playing, n: C.n, b: C.b, f: C.f ? 1 : 0, l: lock ? 1 : 0, ...(lock ? {} : { code }) }; } });
 const finder = new Finder(() => renderRooms());
-function lookAround(s) { if (s === 'rooms') { finder.start(5000); renderRooms(); } else if (s === 'title') finder.start(20000); else if (s !== 'keys') finder.stop(); }
+function lookAround(s) { if (s === 'rooms') { finder.start(6000); renderRooms(); } else if (s === 'title') finder.start(30000); else if (s !== 'keys') finder.stop(); }
 const rows = new Map();
 function renderRooms() {
   const l = finder.list, n = $('n-open'); n.hidden = !l.length; n.textContent = `${l.length} open`; if (screen !== 'rooms') return; const box = $('rm-list'), ids = new Set(l.map((r) => r.id)); for (const [id, e] of rows) if (!ids.has(id)) { e.remove(); rows.delete(id); }

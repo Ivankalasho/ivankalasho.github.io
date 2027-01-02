@@ -172,22 +172,26 @@ export function joinRoom(code, onStatus = () => {}, keep = false) {
   return { done, stop: () => { stopped = true; quit(); } };
 }
 
-// One name at the matchmaker, for short notes between phones that aren't connected: that's how the list of open games works (see board.js).
-// on(from, note) gets what arrives. state: 'up', 'down' (it keeps trying) or 'taken' (somebody else has that name)
-export class Post {
-  static full(name) { return PREFIX + name; }
-  constructor(name, on, state) { this.name = PREFIX + name; this.on = on; this.state = state; this.token = Math.random().toString(36).slice(2); this.up = this.over = false; this.pause = 1000; this.beat = setInterval(() => this.raw({ type: 'HEARTBEAT' }), 5000); this.open(); }
-  open() {
-    clearTimeout(this.again); if (this.over) return; if (LOCAL) { this.local(); return; } const at = q.get('ph'), base = at ? `ws://${at}:${+(q.get('pp') || 9000)}/` : 'wss://0.peerjs.com/'; let s; try { s = this.ws = new WebSocket(`${base}peerjs?key=peerjs&id=${this.name}&token=${this.token}&version=1.5.5`); } catch { this.again = setTimeout(() => this.open(), 5000); return; }
-    s.onmessage = (e) => { if (s !== this.ws || this.over) return; let m; try { m = JSON.parse(e.data); } catch { return; } if (m.type === 'OPEN') { this.up = true; this.pause = 1000; this.state('up'); } else if (m.type === 'ID-TAKEN') this.state('taken'); else if (m.type === 'OFFER' && m.payload && typeof m.src === 'string') this.on(m.src, m.payload); };
-    s.onclose = () => { if (s !== this.ws || this.over) return; this.up = false; this.again = setTimeout(() => this.open(), this.pause); this.pause = Math.min(this.pause * 2, 15000); this.state('down'); };
-  }
-  raw(m) { if (this.ws?.readyState === 1) try { this.ws.send(JSON.stringify(m)); } catch { /* closing */ } }
-  send(to, m) { if (LOCAL) this.ch?.postMessage({ to, from: this.name, m }); else if (this.up) this.raw({ type: 'OFFER', dst: to, payload: m }); }
-  // The phone was asleep: the line may be dead without looking it
-  refresh() { if (this.over || LOCAL) return; const s = this.ws; this.ws = null; this.up = false; try { s?.close(); } catch { /* already gone */ } this.open(); }
-  close() { if (this.over) return; this.over = true; this.up = false; clearInterval(this.beat); clearTimeout(this.again); try { this.ws?.close(); } catch { /* already gone */ } this.ch?.close(); this.ch = null; }
-  local() { const ch = this.ch = new BroadcastChannel(PREFIX + 'post'); let free = true; ch.onmessage = ({ data: d }) => { if (this.over) return; if (d.claim === this.name && d.by !== this.token) ch.postMessage({ held: this.name, by: d.by }); else if (d.held === this.name && d.by === this.token && !this.up) free = false; else if (d.to === this.name && this.up) this.on(d.from, d.m); }; ch.postMessage({ claim: this.name, by: this.token }); setTimeout(() => { if (this.over) return; if (free) { this.up = true; this.state('up'); } else this.state('taken'); }, 60); }
+// For the list of open games (see board.js). A phone that runs a room also answers to a name from a short list of fixed ones...
+export const answerTo = (name, onLink, onStatus) => door(name, onLink, onStatus);
+// ...and a phone that looks for a game calls those names. onState: 'up', or 'down' while it has no internet (it keeps trying).
+// call(name) gives a Link, or fails with type 'peer-unavailable' when nobody has that name.
+export async function lookout(onState) {
+  if (LOCAL) { onState('up'); return { call: (name) => localCall(PREFIX + name), refresh() {}, close() {} }; }
+  await loadPeer(); const options = await peerOptions(), calls = new Map(); let peer = null, over = false, n = 0;
+  const make = () => {
+    if (over) return; const p = peer = new window.Peer(options); let again = 0; const retry = () => { clearTimeout(again); again = setTimeout(() => { if (over || p !== peer) return; if (p.destroyed) make(); else if (p.disconnected) try { p.reconnect(); } catch { /* the next event tries again */ } }, 2500); };
+    p.on('open', () => { if (p === peer) onState('up'); }); p.on('disconnected', () => { if (over || p !== peer) return; onState('down'); retry(); });
+    p.on('error', (e) => { if (over || p !== peer) return; if (e.type === 'peer-unavailable') { for (const [name, no] of calls) if (String(e.message).endsWith(name)) no(e.type); } else if (!p.open) { onState('down'); retry(); } });
+  };
+  make();
+  return {
+    call: (short) => new Promise((ok, no) => {
+      const name = PREFIX + short, c = peer.open && peer.connect(name, { serialization: 'json', metadata: { n: 's' + ++n }, label: 'r', reliable: true }); if (!c) { no(new Error('offline')); return; }
+      const l = new Link(name), fail = (type) => { clearTimeout(t); calls.delete(name); l.onclose = () => {}; l.end(); no(Object.assign(new Error(type), { type })); }, t = setTimeout(() => fail('no answer'), 9000); calls.set(name, fail); l.onclose = () => fail('closed'); l.attach(c, 'r'); c.on('open', () => { clearTimeout(t); calls.delete(name); l.open = true; l.onclose = () => {}; ok(l); });
+    }),
+    refresh: () => { if (!peer.destroyed && !peer.disconnected) peer.disconnect(); }, close: () => { over = true; peer.destroy(); },
+  };
 }
 
 // ---------------------------------------------------------------- same-browser channel
